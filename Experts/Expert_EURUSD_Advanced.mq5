@@ -12,10 +12,11 @@
 #include <CAdvancedRiskManager.mqh>
 #include <CMultiTimeframeEngine.mqh>
 #include <CTradeLogger.mqh>
+#include <CDynamicAnalysisEngine.mqh>
 
 //--- Inputs del usuario
 input group "🎯 SELECCIÓN DE MODELO"
-input bool UseModel1 = false;                        // true=Classic Trend, false=Advanced Trend (Cambiado a true para probar tu base)
+input bool UseModel1 = true;                        // true=Classic Trend, false=Advanced Trend (Cambiado a true para probar tu base)
 input string ModelDescription = "Model 1: Classic EMA+ADX+RSI | Model 2: Advanced Ichimoku+Hull";
 
 input group "⏰ CONFIGURACIÓN TEMPORAL"
@@ -58,6 +59,17 @@ input int StochRSI_K_Period = 14;                 // Stochastic RSI %K
 input int StochRSI_D_Period = 3;                  // Stochastic RSI %D
 input double Ichimoku_Offset = 26;                // Desplazamiento Ichimoku
 
+input group "🔄 ANÁLISIS DINÁMICO POR CICLOS"
+input bool UseDynamicAnalysis = true;            // Activar análisis dinámico (reemplaza modelos estáticos)
+input int PriceSampleInterval = 2;               // Muestrear cada N velas (2=cada 10min en M5)
+input int BreakoutConfirmationBars = 2;           // Velas de confirmación de rompimiento
+input double BreakoutThresholdPercent = 5.0;     // Umbral de rompimiento (% del rango)
+input int MinCycleHours = 2;                     // Mínimo horas para análisis funcional
+input int ExtremeValuesToDiscard = 3;            // Máximos/mínimos extremos a descartar
+input bool EnableDynamicBands = true;            // Activar bandas dinámicas 80-20/70-30
+input bool EnableDetailedLogging = true;         // Activar logging detallado de cálculos
+input string DynamicLogDirectory = "Files\\DynamicAnalysis\\"; // Directorio de logs dinámicos
+
 input group "🔧 CONFIGURACIÓN AVANZADA"
 input bool EnableTrailingStop = true;             // Activar trailing stop
 input double TrailingStopATR_Multiplier = 2.0;     // Multiplicador ATR para trailing (Subido a 2.0 en M5 para que no lo cierre el ruido del mercado)
@@ -71,7 +83,9 @@ input int MagicNumber = 12345;                    // Magic number único
 CAdvancedRiskManager* g_riskManager;
 CMultiTimeframeEngine* g_mtEngine;
 CTradeLogger* g_logger;
+CDynamicAnalysisEngine* g_dynamicEngine;
 SRiskConfig g_riskConfig;
+SDynamicConfig g_dynamicConfig;
 
 datetime g_lastBarTime;
 datetime g_dayStartTime;
@@ -131,11 +145,23 @@ int OnInit()
         return INIT_FAILED;
     }
     
-    // Inicializar indicadores
-    if (!InitializeIndicators())
+    // Inicializar motor dinámico si está activado
+    if (UseDynamicAnalysis)
     {
-        Print("❌ Error inicializando indicadores");
-        return INIT_FAILED;
+        if (!InitializeDynamicEngine())
+        {
+            Print("❌ Error inicializando motor dinámico");
+            return INIT_FAILED;
+        }
+    }
+    else
+    {
+        // Inicializar indicadores solo si NO se usa análisis dinámico
+        if (!InitializeIndicators())
+        {
+            Print("❌ Error inicializando indicadores");
+            return INIT_FAILED;
+        }
     }
     
     // Inicializar variables de tiempo
@@ -144,12 +170,18 @@ int OnInit()
     g_initialized = true;
     
     // Mensaje de inicio
-    string modelUsed = UseModel1 ? "Classic Trend Following" : "Advanced Trend Following";
+    string modelUsed;
+    if (UseDynamicAnalysis)
+        modelUsed = "Dynamic Analysis Engine - Ciclos de 8 horas";
+    else
+        modelUsed = UseModel1 ? "Classic Trend Following" : "Advanced Trend Following";
+    
     Print("✅ Expert inicializado correctamente");
     Print("📊 Modelo seleccionado: ", modelUsed);
     Print("🕐 Ventana de trading: ", StartHour, ":00 - ", EndHour, ":00 Colombia");
     Print("💾 Logging: ", EnableLogging ? "ACTIVADO" : "DESACTIVADO");
     Print("🎯 Multi-timeframe: ", UseMultiTimeframe ? "ACTIVADO" : "DESACTIVADO");
+    Print("🔄 Análisis Dinámico: ", UseDynamicAnalysis ? "ACTIVADO" : "DESACTIVADO");
     
     if (g_logger != NULL)
     {
@@ -194,6 +226,14 @@ void OnDeinit(const int reason)
         g_logger.LogMessage("INFO", msg);
         delete g_logger;
         g_logger = NULL;
+    }
+    
+    // Liberar motor dinámico si estaba activo
+    if (g_dynamicEngine != NULL)
+    {
+        g_dynamicEngine.Deinit();
+        delete g_dynamicEngine;
+        g_dynamicEngine = NULL;
     }
     
     // Liberar handles de indicadores
@@ -256,6 +296,40 @@ bool InitializeRiskManager()
     
     g_riskManager = new CAdvancedRiskManager();
     g_riskManager.Init(g_riskConfig);
+    
+    return true;
+}
+
+//+------------------------------------------------------------------+
+//| Inicialización del motor dinámico                                 |
+//+------------------------------------------------------------------+
+bool InitializeDynamicEngine()
+{
+    // Configurar parámetros del análisis dinámico
+    g_dynamicConfig.priceSampleInterval = PriceSampleInterval;
+    g_dynamicConfig.breakoutConfirmationBars = BreakoutConfirmationBars;
+    g_dynamicConfig.breakoutThresholdPercent = BreakoutThresholdPercent;
+    g_dynamicConfig.minCycleHours = MinCycleHours;
+    g_dynamicConfig.extremeValuesToDiscard = ExtremeValuesToDiscard;
+    g_dynamicConfig.enableDynamicBands = EnableDynamicBands;
+    g_dynamicConfig.enableDetailedLogging = EnableDetailedLogging;
+    g_dynamicConfig.logDirectory = DynamicLogDirectory;
+    
+    // Crear e inicializar el motor dinámico
+    g_dynamicEngine = new CDynamicAnalysisEngine();
+    if (!g_dynamicEngine.Init(g_dynamicConfig))
+    {
+        Print("❌ Error inicializando motor dinámico");
+        delete g_dynamicEngine;
+        g_dynamicEngine = NULL;
+        return false;
+    }
+    
+    Print("✅ Motor dinámico inicializado correctamente");
+    Print("📊 Muestreo: Cada ", PriceSampleInterval, " velas");
+    Print("🎯 Umbral rompimiento: ", BreakoutThresholdPercent, "%");
+    Print("📈 Ciclos de 8 horas activados");
+    Print("💾 Logging detallado: ", EnableDetailedLogging ? "ACTIVADO" : "DESACTIVADO");
     
     return true;
 }
@@ -333,7 +407,7 @@ void InitializeTimeVariables()
 }
 
 //+------------------------------------------------------------------+
-//| Verificación de nuevo día                                          |
+//| Verificación de nuevo día                                        |
 //+------------------------------------------------------------------+
 void CheckNewDay()
 {
@@ -344,6 +418,14 @@ void CheckNewDay()
         g_dayStartTime = currentDayStart;
         g_dailyTrades = 0;
         g_dailyProfit = 0.0;
+        
+        // --- CORRECCIÓN: Resetear el cerebro del Risk Manager ---
+        if (g_riskManager != NULL)
+        {
+            delete g_riskManager;        // Destruimos la memoria del día anterior
+            InitializeRiskManager();     // Creamos uno fresco con límites en 0
+        }
+        // --------------------------------------------------------
         
         if (g_logger != NULL)
             g_logger.LogMessage("INFO", "Nuevo día de trading iniciado");
@@ -378,13 +460,33 @@ void ProcessTradingSignals()
     // Generar señales según modelo seleccionado
     int signalType = 0; // 0 = sin señal, 1 = BUY, -1 = SELL
     
-    if (UseModel1)
-        signalType = GenerateSignalModel1();
+    if (UseDynamicAnalysis)
+    {
+        // Usar análisis dinámico por ciclos
+        if (g_dynamicEngine != NULL)
+        {
+            g_dynamicEngine.Update();
+            signalType = g_dynamicEngine.GetDynamicSignal();
+            
+            // Logging de señal dinámica
+            if (g_logger != NULL && signalType != 0)
+            {
+                string signalStr = (signalType == 1) ? "BUY" : "SELL";
+                g_logger.LogMessage("DYNAMIC_SIGNAL", "Señal dinámica detectada: " + signalStr);
+            }
+        }
+    }
     else
-        signalType = GenerateSignalModel2();
+    {
+        // Usar modelos estáticos tradicionales
+        if (UseModel1)
+            signalType = GenerateSignalModel1();
+        else
+            signalType = GenerateSignalModel2();
+    }
     
-    // Validación adicional con multi-timeframe
-    if (UseMultiTimeframe && g_mtEngine != NULL)
+    // Validación adicional con multi-timeframe (solo para modelos estáticos)
+    if (!UseDynamicAnalysis && UseMultiTimeframe && g_mtEngine != NULL)
     {
         if (!ValidateSignalWithMTF(signalType))
         {
@@ -760,9 +862,18 @@ void DisplayInfoPanel()
     string panelText = "";
     panelText += "📊 EUR/USD Advanced Trading System v1.0\n";
     panelText += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
-    panelText += "Modelo: " + (UseModel1 ? "Classic Trend" : "Advanced Trend") + "\n";
+    
+    // Mostrar modelo activo
+    string modelName;
+    if (UseDynamicAnalysis)
+        modelName = "Dynamic Analysis Engine";
+    else
+        modelName = UseModel1 ? "Classic Trend" : "Advanced Trend";
+    
+    panelText += "Modelo: " + modelName + "\n";
     panelText += "Timeframe: " + EnumToString(MainTimeframe) + "\n";
     panelText += "\n";
+    
     panelText += "💰 CUENTA\n";
     panelText += "Balance: $" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) + "\n";
     panelText += "Equity: $" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) + "\n";
@@ -784,20 +895,78 @@ void DisplayInfoPanel()
         panelText += "🛡️ ESTADO DE RIESGO: " + riskStr + "\n";
     }
     
-    if (g_mtEngine != NULL && UseMultiTimeframe)
+    // Mostrar análisis dinámico o multi-timeframe según el modo
+    if (UseDynamicAnalysis && g_dynamicEngine != NULL)
+    {
+        ShowDynamicAnalysis(panelText);
+    }
+    else if (g_mtEngine != NULL && UseMultiTimeframe)
     {
         panelText += "\n📈 TENDENCIA MULTI-TIMEFRAME\n";
         panelText += g_mtEngine.GetTrendSummary() + "\n";
         panelText += "Fuerza: " + DoubleToString(g_mtEngine.GetTrendStrength() * 100, 1) + "%\n";
     }
     
-    // Mostrar indicadores actuales
-    ShowCurrentIndicators(panelText);
+    // Mostrar indicadores actuales solo para modelos estáticos
+    if (!UseDynamicAnalysis)
+    {
+        ShowCurrentIndicators(panelText);
+    }
     
     panelText += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
     panelText += "Última actualización: " + TimeToString(TimeCurrent(), TIME_SECONDS) + "\n";
     
     Comment(panelText);
+}
+
+//+------------------------------------------------------------------+
+//| Mostrar análisis dinámico en panel                               |
+//+------------------------------------------------------------------+
+void ShowDynamicAnalysis(string &panelText)
+{
+    if (g_dynamicEngine == NULL)
+        return;
+    
+    SCycleData currentCycle = g_dynamicEngine.GetCurrentCycle();
+    
+    panelText += "\n🔄 ANÁLISIS DINÁMICO\n";
+    panelText += "Estado: " + g_dynamicEngine.GetSystemStatus() + "\n";
+    panelText += "Ciclo Actual: " + IntegerToString(currentCycle.cycleIndex + 1) + "/3\n";
+    panelText += "Bandas: " + (g_dynamicEngine.GetCurrentBandType() == BANDS_NORMAL ? "80-20" : "70-30") + "\n";
+    
+    if (currentCycle.isValid)
+    {
+        panelText += "\n📊 CICLO ACTUAL\n";
+        panelText += "Muestras: " + IntegerToString(currentCycle.sampleCount) + "\n";
+        panelText += "Rango: " + DoubleToString(currentCycle.cycleRange, 5) + "\n";
+        panelText += "Mediana: " + DoubleToString(currentCycle.medianPrice, 5) + "\n";
+        panelText += "Volatilidad: " + DoubleToString(currentCycle.volatilityScore * 100, 1) + "%\n";
+        
+        panelText += "\n📈 LÍMITES DINÁMICOS\n";
+        panelText += "P80: " + DoubleToString(currentCycle.percentile80, 5) + "\n";
+        panelText += "P70: " + DoubleToString(currentCycle.percentile70, 5) + "\n";
+        panelText += "Precio: " + DoubleToString(SymbolInfoDouble(_Symbol, SYMBOL_BID), 5) + "\n";
+        panelText += "P30: " + DoubleToString(currentCycle.percentile30, 5) + "\n";
+        panelText += "P20: " + DoubleToString(currentCycle.percentile20, 5) + "\n";
+        
+        // Calcular posición en bandas
+        double position = ((SymbolInfoDouble(_Symbol, SYMBOL_BID) - currentCycle.minPrice) / currentCycle.cycleRange) * 100.0;
+        panelText += "\n🎯 POSICIÓN: " + DoubleToString(position, 1) + "% en bandas\n";
+        
+        // Mostrar referencia del día anterior si existe
+        SCycleData previousCycle = g_dynamicEngine.GetYesterdayCycle(currentCycle.cycleIndex);
+        if (previousCycle.isValid)
+        {
+            double medianTrend = currentCycle.medianPrice - previousCycle.medianPrice;
+            panelText += "Mediana Anterior: " + DoubleToString(previousCycle.medianPrice, 5) + "\n";
+            panelText += "Tendencia Medianas: " + DoubleToString(medianTrend, 5) + "\n";
+        }
+    }
+    else
+    {
+        panelText += "\n⚠️ Ciclo acumulando datos...\n";
+        panelText += "Muestras: " + IntegerToString(currentCycle.sampleCount) + "/" + IntegerToString(MinCycleHours * 12) + "\n";
+    }
 }
 
 //+------------------------------------------------------------------+

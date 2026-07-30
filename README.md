@@ -2,15 +2,17 @@
 
 ## 🎯 **Visión General**
 
-Sistema de trading algorítmico profesional para MetaTrader 5, especializado en el par EUR/USD con enfoque en trend-following conservador. Diseñado para cuentas iniciales de $1000 USD con gestión de riesgo ultra-controlada para generar ganancias sostenibles de $50-100 USD diarios.
+Sistema de trading algorítmico profesional para MetaTrader 5, especializado en el par EUR/USD con enfoque **dinámico adaptativo**. Diseñado para cuentas iniciales de $1000 USD con gestión de riesgo ultra-controlada para generar ganancias sostenibles de $50-100 USD diarios.
 
 ### **Características Principales**
-- 🔄 **Modelo Dual Parametrizable**: Dos estrategias intercambiables
+- 🔄 **Sistema Dinámico por Ciclos**: Análisis adaptativo en tiempo real
 - 🎯 **Trading de Alta Calidad**: Máximo 1 operación por día
 - 🛡️ **Gestión de Riesgo Avanzada**: Riesgo dinámico adaptativo
 - 📊 **Análisis Multi-Timeframe**: M30, H1, H4, D1
+- 📈 **Bandas Dinámicas**: 80-20/70-30 según volatilidad
 - 🕐 **Ventana Horaria Optimizada**: 6-10am Colombia
 - 📋 **Logging Completo**: Reportes detallados de rendimiento
+- 🔄 **Modo Híbrido**: Cambio entre dinámico y estático
 
 ---
 
@@ -19,25 +21,36 @@ Sistema de trading algorítmico profesional para MetaTrader 5, especializado en 
 ### **Componentes Principales**
 ```
 📁 Experts/
-├── Expert_EURUSD_Advanced.mq5     # Modelo principal dual
+├── Expert_EURUSD_Advanced.mq5     # Expert Advisor principal
 ├── include/
+│   ├── CDynamicAnalysisEngine.mqh # Motor de análisis dinámico por ciclos
 │   ├── CAdvancedRiskManager.mqh   # Gestión de riesgo avanzada
 │   ├── CMultiTimeframeEngine.mqh  # Análisis multi-timeframe
 │   └── CTradeLogger.mqh          # Sistema de logging
 └── data/
     ├── Daily_Trading_Report.csv   # Reporte diario de operaciones
-    └── Performance_Metrics.csv    # Métricas de rendimiento
+    ├── Performance_Metrics.csv    # Métricas de rendimiento
+    └── DynamicAnalysis/          # Logs del análisis dinámico
+        ├── PriceSamples.csv       # Muestras de precio
+        ├── DynamicCalculations.csv # Cálculos internos
+        ├── CycleAnalysis.csv      # Análisis de ciclos
+        ├── Percentiles.csv        # Evolución de percentiles
+        ├── BreakoutAnalysis.csv   # Detección de rompimientos
+        ├── DayComparison.csv      # Comparación día anterior
+        └── Decisions.csv         # Decisiones finales
 ```
 
 ### **Flujo del Sistema**
-1. **Inicialización** → Configuración de parámetros e indicadores
+1. **Inicialización** → Configuración de parámetros (dinámico/estático)
 2. **Filtros Previos** → Validación de hora, spread, noticias
-3. **Análisis Multi-Timeframe** → Confirmación de tendencia
-4. **Generación de Señales** → Basado en modelo seleccionado
-5. **Validación de Riesgo** → Cálculo dinámico de posición
-6. **Ejecución** → Orden con SL/TP dinámicos
-7. **Monitoreo** → Trailing stops y protección de capital
-8. **Logging** → Registro completo de todos los eventos
+3. **Análisis por Ciclos** → Muestreo inteligente cada 2-3 velas
+4. **Cálculos Dinámicos** → Medianas, percentiles filtrados, volatilidad
+5. **Generación de Señales** → Basado en rompimientos de bandas dinámicas
+6. **Confirmación** → Con datos del día anterior si existen
+7. **Validación de Riesgo** → Cálculo dinámico de posición
+8. **Ejecución** → Orden con SL/TP dinámicos
+9. **Monitoreo** → Trailing stops y protección de capital
+10. **Logging Detallado** → Registro completo para análisis post-mortem
 
 ---
 
@@ -83,6 +96,110 @@ Mejorado con indicadores modernos complementarios:
 4. Stochastic RSI < 80 (sobrecompra moderada)
 5. Precio > VWAP (fuerza compradora)
 6. ATR dentro de rango normal (0.0008-0.0025)
+```
+
+---
+
+## 🔄 **Modelo 3: Dynamic Analysis Engine (NUEVO)**
+
+### **Análisis Dinámico por Ciclos de 8 Horas**
+Sistema revolucionario que se adapta en tiempo real al comportamiento del mercado, eliminando依赖 de indicadores estáticos.
+
+**Conceptos Fundamentales:**
+- 🕐 **3 Ciclos Diarios**: 00-08, 08-16, 16-24 horas
+- 📊 **Muestreo Inteligente**: Cada 2-3 velas (cada 10 min en M5)
+- 📈 **Medianas Dinámicas**: Calculadas con datos del ciclo actual
+- 🎯 **Referencia Histórica**: Medianas del día anterior para confirmación
+- 📊 **Percentiles Filtrados**: 80-70-30-20 sin extremos
+- 🔥 **Bandas Adaptativas**: 80-20 normal, 70-30 alta volatilidad
+
+**Ciclos de Trading:**
+```
+🌅 CICLO 1 (00:00-08:00): Sesión Asiática
+   - Menor volatilidad, tendencias suaves
+   - Ideal para acumular datos del día anterior
+
+🇪🇺 CICLO 2 (08:00-16:00): Sesión Europea 
+   - Mayor volatilidad, rompimientos significativos
+   - Principal ciclo para operaciones
+
+🇺🇸 CICLO 3 (16:00-24:00): Sesión Americana
+   - Volatilidad moderada, continuación de tendencias
+   - Cierre y consolidación del día
+```
+
+**Lógica de Señales Dinámicas:**
+
+#### 🚀 SEÑAL DE COMPRA (BUY)
+```
+1. Precio > Percentil 80 del ciclo actual
+2. Fuerza de rompimiento ≥ 5% del rango del ciclo
+3. Confirmación: Precio > Mediana del día anterior (si existe)
+4. Mínimo 10 muestras acumuladas en el ciclo
+5. Breakout Strength calculado dinámicamente
+```
+
+#### 📉 SEÑAL DE VENTA (SELL)
+````
+1. Precio < Percentil 20 del ciclo actual
+2. Fuerza de rompimiento ≥ 5% del rango del ciclo
+3. Confirmación: Precio < Mediana del día anterior (si existe)
+4. Mínimo 10 muestras acumuladas en el ciclo
+5. Breakout Strength calculado dinámicamente
+```
+
+#### ⚪ SEÑAL NEUTRAL
+```
+- Precio dentro de bandas dinámicas (20-80)
+- Rompimientos sin fuerza suficiente (<5%)
+- Datos insuficientes (<10 muestras)
+- Esperando acumulación de datos en ciclo nuevo
+```
+
+**Cálculos Realizados en Tiempo Real:**
+
+#### 📊 **Percentiles Filtrados**
+- Descarta 3 máximos/mínimos extremos
+- Calcula P80, P70, P30, P20 limpios
+- Ajuste automático según volatilidad
+
+#### 🎯 **Score de Volatilidad**
+```
+0.0 = Muy baja volatilidad (< 0.5% del rango)
+0.5 = Volatilidad normal (~1% del rango) 
+1.0 = Muy alta volatilidad (> 2% del rango)
+```
+
+#### 📈 **Bandas Dinámicas**
+```
+IF Volatilidad > 0.7 → Bandas 70-30 (ajustadas)
+ELSE → Bandas 80-20 (normales)
+```
+
+**Ventajas del Modelo Dinámico:**
+
+✅ **100% Adaptativo**: Responde al comportamiento real del mercado  
+✅ **Sin Optimización**: No necesita ajuste de parámetros estáticos  
+✅ **Basado en Realidad**: Usa datos del día, no fórmulas matemáticas  
+✅ **Auto-Confirmación**: Valida con datos del día anterior  
+✅ **Análisis Post-Mortem**: Logs detallados para mejora continua  
+
+**Dashboard en Tiempo Real:**
+```
+🔄 ANÁLISIS DINÁMICO
+Estado: ✅ ACTIVO | Ciclo: 2/3 | Muestras: 47
+
+📊 CICLO ACTUAL
+Muestras: 47 | Rango: 0.00123
+Mediana: 1.08567 | Volatilidad: 45.2%
+
+📈 LÍMITES DINÁMICOS
+P80: 1.08723 | P70: 1.08645
+Precio: 1.08789 | P30: 1.08489 | P20: 1.08411
+
+🎯 POSICIÓN: 67.8% en bandas
+Mediana Anterior: 1.08456
+Tendencia Medianas: +0.00111
 ```
 
 ---
@@ -172,6 +289,25 @@ input int Hull_Period = 9;
 input int StochRSI_K = 14;
 input int StochRSI_D = 3;
 input int StochRSI_Smooth = 3;
+```
+
+### **Parámetros del Modelo Dinámico**
+```mql5
+// --- ANÁLISIS DINÁMICO ---
+input group "Análisis Dinámico por Ciclos"
+input bool UseDynamicAnalysis = true;              // Activar modo dinámico
+input int PriceSampleInterval = 2;                 // Muestrear cada 2 velas
+input int BreakoutConfirmationBars = 2;            // Velas de confirmación
+input double BreakoutThresholdPercent = 5.0;        // Umbral de rompimiento 5%
+input int MinCycleHours = 2;                       // Mínimo 2 horas para análisis
+input int ExtremeValuesToDiscard = 3;              // Descartar 3 máximos/mínimos
+input bool EnableDynamicBands = true;              // Bandas dinámicas 80-20/70-30
+input bool EnableDetailedLogging = true;            // Logging completo
+input string DynamicLogDirectory = "Files\\DynamicAnalysis\\"; // Directorio de logs
+
+// --- SELECCIÓN DE MODO HÍBRIDO ---
+input group "Modo de Operación"
+input string HybridMode = "UseDynamicAnalysis=true para dinámico, UseModel1/UseModel2 para estático";
 ```
 
 ---
