@@ -214,7 +214,7 @@ void CAdvancedRiskManager::CalculateDrawdown()
 }
 
 //+------------------------------------------------------------------+
-//| Actualización de P&L diario                                     |
+//| Actualización de P&L diario con Reset Total a las 00:00          |
 //+------------------------------------------------------------------+
 void CAdvancedRiskManager::UpdateDailyPL()
 {
@@ -229,15 +229,20 @@ void CAdvancedRiskManager::UpdateDailyPL()
                                    IntegerToString(dt.mon, 2) + "." + 
                                    IntegerToString(dt.day, 2) + " 05:30");
         m_dailyStartBalance = currentBalance;
-        m_metrics.tradesToday = 0;
         
-        // Resetear pérdida máxima diaria
+        // --- LIMPIEZA PROFUNDA DE MEMORIA ---
+        m_metrics.tradesToday = 0;
+        m_metrics.dailyPL = 0.0;
         m_metrics.maxLoss = 0.0;
+        m_metrics.consecutiveLosses = 0;
+        m_currentState = RISK_SAFE; // ¡Libera el candado de riesgo!
+        
+        Print("🔄 RIESGO RESETEADO: Nuevo día iniciado desde cero.");
+        // ------------------------------------
     }
     
     m_metrics.dailyPL = currentBalance - m_dailyStartBalance;
 }
-
 //+------------------------------------------------------------------+
 //| Actualización de P&L semanal                                     |
 //+------------------------------------------------------------------+
@@ -306,7 +311,17 @@ bool CAdvancedRiskManager::CanTrade()
     // Verificar estado de riesgo
     if (m_currentState == RISK_CRITICAL)
     {
-        Print("❌ CRITICAL: Trading detenido por riesgo crítico");
+        string reason = "Motivo desconocido";
+        
+        // Identificar exactamente por qué estamos en estado crítico
+        if (m_metrics.currentDrawdown >= m_config.maxDrawdownPercent)
+            reason = StringFormat("Drawdown (Actual: %.2f%% | Límite: %.2f%%)", m_metrics.currentDrawdown, m_config.maxDrawdownPercent);
+        else if (m_metrics.dailyPL <= -m_config.maxDailyLoss)
+            reason = StringFormat("Pérdida Diaria (Actual: -$%.2f | Límite: -$%.2f)", MathAbs(m_metrics.dailyPL), m_config.maxDailyLoss);
+        else if (AccountInfoDouble(ACCOUNT_EQUITY) < m_config.minAccountBalance)
+            reason = StringFormat("Balance bajo (Actual: $%.2f | Mínimo: $%.2f)", AccountInfoDouble(ACCOUNT_EQUITY), m_config.minAccountBalance);
+            
+        PrintFormat("❌ CRITICAL: Trading detenido -> %s", reason);
         return false;
     }
     
@@ -382,7 +397,7 @@ bool CAdvancedRiskManager::IsWithinTimeWindow()
 }
 
 //+------------------------------------------------------------------+
-//| Verificación de spread aceptable                                 |
+//| Verificación de spread aceptable con Print de Auditoría          |
 //+------------------------------------------------------------------+
 bool CAdvancedRiskManager::IsSpreadAcceptable()
 {
@@ -393,11 +408,18 @@ bool CAdvancedRiskManager::IsSpreadAcceptable()
                       m_config.maxSpread : 
                       (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
     
-    return spread <= maxSpread;
+    bool isAcceptable = (spread <= maxSpread);
+    
+    if(!isAcceptable)
+    {
+        PrintFormat("🔍 Spread Actual: %.1f pips | Límite Max: %.1f pips", spread, maxSpread);
+    }
+    
+    return isAcceptable;
 }
 
 //+------------------------------------------------------------------+
-//| Verificación de volatilidad aceptable                           |
+//| Verificación de volatilidad aceptable con Print de Auditoría     |
 //+------------------------------------------------------------------+
 bool CAdvancedRiskManager::IsVolatilityAcceptable()
 {
@@ -405,11 +427,21 @@ bool CAdvancedRiskManager::IsVolatilityAcceptable()
     int copied = CopyBuffer(iATR(_Symbol, PERIOD_CURRENT, 14), 0, 0, 1, atr);
     
     if (copied <= 0)
-        return true; // Si no podemos obtener ATR, asumimos que es válido
+        return true; 
     
-    // ATR normal para EUR/USD suele estar entre 0.0005 - 0.0020
-    // Establecer límites según configuración
-    return (atr[0] >= 0.0005 && atr[0] <= 0.0030);
+    double currentATR = atr[0];
+    
+    // Cambiamos el 0.0005 fijo por el 0.00005 super flexible que querías
+    bool isAcceptable = (currentATR >= 0.00005 && currentATR <= 0.0030);
+    
+    // Si no es aceptable, imprime los datos para que sepas el por qué
+    if(!isAcceptable)
+    {
+        PrintFormat("🔍 ATR Actual: %.6f | Límite Min: %.6f | Límite Max: %.6f", 
+                    currentATR, 0.00005, 0.0030);
+    }
+    
+    return isAcceptable;
 }
 
 //+------------------------------------------------------------------+
@@ -434,25 +466,36 @@ bool CAdvancedRiskManager::IsNewsTime()
 }
 
 //+------------------------------------------------------------------+
-//| Cálculo de tamaño de posición                                      |
+//| Cálculo de tamaño de posición (CON AUDITORÍA)                    |
 //+------------------------------------------------------------------+
 double CAdvancedRiskManager::CalculatePositionSize(double entryPrice, double stopLoss)
 {
     if (stopLoss <= 0 || entryPrice <= 0)
+    {
+        PrintFormat("❌ LOTE 0: Precios inválidos - Entry: %.5f | SL: %.5f", entryPrice, stopLoss);
         return 0.0;
+    }
     
     // Calcular riesgo en pips
     double pipValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
-    double stopLossDistance = MathAbs(entryPrice - stopLoss);
-    double stopLossPips = stopLossDistance / SymbolInfoDouble(_Symbol, SYMBOL_POINT);
+    double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
     
+    if(pipValue <= 0 || point <= 0)
+    {
+        PrintFormat("❌ LOTE 0: Datos de broker inválidos - PipValue: %.5f | Point: %.5f", pipValue, point);
+        return 0.0;
+    }
+
+    double stopLossDistance = MathAbs(entryPrice - stopLoss);
+    double stopLossPips = stopLossDistance / point;
+
     // Ajustar riesgo según estado actual
     double riskMultiplier = 1.0;
     switch (m_currentState)
     {
         case RISK_CAUTION: riskMultiplier = 0.5; break;
         case RISK_DANGER:  riskMultiplier = 0.25; break;
-        case RISK_CRITICAL: return 0.0; // No operar
+        case RISK_CRITICAL: return 0.0;
     }
     
     // Ajustar por volatilidad
@@ -462,7 +505,7 @@ double CAdvancedRiskManager::CalculatePositionSize(double entryPrice, double sto
                        riskMultiplier * 
                        volatilityAdjustedRisk;
     
-    // Calcular tamaño de posición
+    // Calcular tamaño de posición teórico
     double positionSize = riskAmount / (stopLossPips * pipValue);
     
     // Ajustar a límites del broker
@@ -470,21 +513,33 @@ double CAdvancedRiskManager::CalculatePositionSize(double entryPrice, double sto
     double maxLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
     double stepLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
     
-    positionSize = MathMax(positionSize, minLot);
+    // Redondear a los decimales correctos que pide el broker
+    positionSize = MathFloor(positionSize / stepLot) * stepLot;
+    
+    if(positionSize < minLot)
+    {
+        PrintFormat("❌ LOTE 0: Lote calculado (%.3f) es menor que el mínimo del broker (%.2f). SL muy lejano (%.1f pips) o Balance muy bajo.", positionSize, minLot, stopLossPips);
+        return 0.0;
+    }
+    
     positionSize = MathMin(positionSize, maxLot);
-    positionSize = MathRound(positionSize / stepLot) * stepLot;
     
     // Verificar márgenes
     if (!HasEnoughMargin(positionSize))
     {
-        positionSize *= 0.8; // Reducir 20% y verificar nuevamente
-        if (!HasEnoughMargin(positionSize))
+        positionSize *= 0.8; // Reducir 20% e intentar de nuevo
+        positionSize = MathFloor(positionSize / stepLot) * stepLot;
+        
+        if (positionSize < minLot || !HasEnoughMargin(positionSize))
+        {
+            PrintFormat("❌ LOTE 0: Margen insuficiente para abrir %.2f lotes.", positionSize);
             return 0.0;
+        }
     }
     
+    PrintFormat("✅ Lote Exitoso: %.2f | Riesgo USD: $%.2f | SL: %.1f pips", positionSize, riskAmount, stopLossPips);
     return positionSize;
 }
-
 //+------------------------------------------------------------------+
 //| Ajuste de riesgo por volatilidad                                 |
 //+------------------------------------------------------------------+
@@ -580,9 +635,18 @@ bool CAdvancedRiskManager::OpenPosition(int orderType, double volume, double pri
     if (!CanTrade())
         return false;
     
-    // Validación final
     if (!ValidateTrade(price, sl))
         return false;
+        
+    // --- TRADUCCIÓN SEGURA DE ORDEN ---
+    ENUM_ORDER_TYPE mt5Type;
+    if (orderType == 0 || orderType == ORDER_TYPE_BUY) 
+        mt5Type = ORDER_TYPE_BUY;
+    else if (orderType == 1 || orderType == -1 || orderType == ORDER_TYPE_SELL) 
+        mt5Type = ORDER_TYPE_SELL;
+    else 
+        mt5Type = ORDER_TYPE_BUY; // Fallback de seguridad
+    // -----------------------------------
     
     MqlTradeRequest request = {};
     MqlTradeResult result = {};
@@ -590,7 +654,7 @@ bool CAdvancedRiskManager::OpenPosition(int orderType, double volume, double pri
     request.action = TRADE_ACTION_DEAL;
     request.symbol = _Symbol;
     request.volume = volume;
-    request.type = (ENUM_ORDER_TYPE)orderType;
+    request.type = mt5Type; // <-- Usamos la variable traducida
     request.price = price;
     request.sl = sl;
     request.tp = tp;
