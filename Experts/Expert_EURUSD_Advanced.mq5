@@ -1,4 +1,4 @@
-//+------------------------------------------------------------------+
+//+------------------------------------//+------------------------------------------------------------------+
 //|                                        Expert_EURUSD_Advanced.mq5 |
 //|                                  Copyright 2026, Miguel Ángel Vargas |
 //|                              Advanced EUR/USD Trading System v1.0 |
@@ -9,6 +9,7 @@
 #property description "Advanced EUR/USD Trading System with Dual Models"
 
 //--- Inclusiones de librerías personalizadas
+#include <CDatabaseManager.mqh>
 #include <CAdvancedRiskManager.mqh>
 #include <CMultiTimeframeEngine.mqh>
 #include <CTradeLogger.mqh>
@@ -16,31 +17,40 @@
 
 //--- Inputs del usuario
 input group "🎯 SELECCIÓN DE MODELO"
-input bool UseModel1 = true;                        // true=Classic Trend, false=Advanced Trend (Cambiado a true para probar tu base)
+input bool UseModel1 = false;                        
 input string ModelDescription = "Model 1: Classic EMA+ADX+RSI | Model 2: Advanced Ichimoku+Hull";
 
 input group "⏰ CONFIGURACIÓN TEMPORAL"
-input bool UseTimeFilter = false;                  // Activar filtro horario (Apagado para más oportunidades)
-input int StartHour = 6;                           // Hora inicio Colombia
-input int EndHour = 10;                            // Hora fin Colombia
-input ENUM_TIMEFRAMES MainTimeframe = PERIOD_M5; // Timeframe principal (M5 para Day Trading)
-input bool UseMultiTimeframe = true;               // Usar análisis multi-timeframe
+input bool UseTimeFilter = false;                  // Apagado para más oportunidades
+input int StartHour = 6;                           
+input int EndHour = 10;                            
+input ENUM_TIMEFRAMES MainTimeframe = PERIOD_M5; 
+input bool UseMultiTimeframe = true;               
 
 input group "💰 GESTIÓN DE RIESGO"
-input double MaxRiskPercent = 1.0;               // % de riesgo por operación
-input double MaxDailyLoss = 30.0;                 // Pérdida máxima diaria USD
-input double DailyProfitTarget = 100.0;           // Objetivo ganancia diaria
-input double MaxDrawdownPercent = 5.0;            // Máximo drawdown%
-input int MaxTradesPerDay = 4;                    // Máximo trades por día (Subido a 4)
-input int MaxTradesPerWeek = 20;                   // Máximo trades por semana (Subido para acompañar los 4 diarios)
-input double MinAccountBalance = 200.0;           // Balance mínimo para operar
+input double MaxRiskPercent = 1.0;               
+input double MaxDailyLoss = 100.0;                // AUMENTADO para permitir recuperaciones
+input double DailyProfitTarget = 150.0;           // AUMENTADO
+input double MaxDrawdownPercent = 5.0;            
+input int MaxTradesPerDay = 8;                    // AUMENTADO
+input int MaxTradesPerWeek = 30;                   // AUMENTADO
+input double MinAccountBalance = 200.0;           
+
+input group "🔒 LÍMITES FLEXIBLES (NUEVO)"
+input bool EnableDailyLimit = false;                 
+input bool EnableUnlimitedMode = false;               
+input ENUM_EXECUTION_METHOD ExecutionMethod = EXECUTION_SIMPLE; 
+input double UnlimitedModeDailyLossLimit = 200.0;      
+input int UnlimitedModeMaxConsecutive = 8;           
+input double UnlimitedModeDrawdownLimit = 15.0;      
+input string UnlimitedModeActivationToken = "UNLIMITED123"; 
 
 input group "📊 FILTROS DE MERCADO"
-input bool UseNewsFilter = true;                  
-input double MaxSpreadPips = 10.0;                // Aumentado drásticamente para evitar rechazos en pruebas
-input double MinATR = 0.00005;                    // Bajado a 0.5 pips para aceptar casi cualquier volatilidad de M5
-input double MaxATR = 0.0030;                     
-input int MinimumADX = 10;                        // Bajado para no exigir una macrotendencia en M5
+input bool UseNewsFilter = true;                 
+input double MaxSpreadPips = 3.0;                 // Dejamos el spread en 3.0
+input double MinATR = 0.0003;                     // Bajamos a 0.0003 (3 pips)
+input double MaxATR = 0.0035;                     
+input int MinimumADX = 10;                    
 
 input group "📈 MODELO 1 - CLASSIC TREND"
 input int EMA_Fast_Period = 21;                   
@@ -49,37 +59,38 @@ input int RSI_Period_Model1 = 14;
 input double RSI_Low_Model1 = 40.0;               
 input double RSI_High_Model1 = 60.0;              
 input int ADX_Period_Model1 = 14;                 
-input double ADX_Threshold_Model1 = 10.0;         // Bajado igual que el MinimumADX       // Umbral ADX (Emparejado con el general)
+input double ADX_Threshold_Model1 = 10.0;         
 
 input group "🎯 MODELO 2 - ADVANCED TREND"
-input int EMA_Short_Period = 50;                  // EMA corta período
-input int EMA_Long_Period = 200;                 // EMA larga período
-input int HullMA_Period = 9;                      // Hull Moving Average período
-input int StochRSI_K_Period = 14;                 // Stochastic RSI %K
-input int StochRSI_D_Period = 3;                  // Stochastic RSI %D
-input double Ichimoku_Offset = 26;                // Desplazamiento Ichimoku
+input int EMA_Short_Period = 50;                  
+input int EMA_Long_Period = 200;                 
+input int HullMA_Period = 9;                      
+input int StochRSI_K_Period = 14;                 
+input int StochRSI_D_Period = 3;                  
+input double Ichimoku_Offset = 26;                
 
 input group "🔄 ANÁLISIS DINÁMICO POR CICLOS"
-input bool UseDynamicAnalysis = true;            // Activar análisis dinámico (reemplaza modelos estáticos)
-input int PriceSampleInterval = 2;               // Muestrear cada N velas (2=cada 10min en M5)
-input int BreakoutConfirmationBars = 2;           // Velas de confirmación de rompimiento
-input double BreakoutThresholdPercent = 5.0;     // Umbral de rompimiento (% del rango)
-input int MinCycleHours = 2;                     // Mínimo horas para análisis funcional
-input int ExtremeValuesToDiscard = 3;            // Máximos/mínimos extremos a descartar
-input bool EnableDynamicBands = true;            // Activar bandas dinámicas 80-20/70-30
-input bool EnableDetailedLogging = true;         // Activar logging detallado de cálculos
-input string DynamicLogDirectory = "Files\\DynamicAnalysis\\"; // Directorio de logs dinámicos
+input bool UseDynamicAnalysis = true;            
+input int PriceSampleInterval = 2;               
+input int BreakoutConfirmationBars = 2;           
+input double BreakoutThresholdPercent = 4.0;     // LIGERAMENTE MÁS PERMISIVO
+input int MinCycleHours = 2;                     
+input int ExtremeValuesToDiscard = 3;            
+input bool EnableDynamicBands = true;            
+input bool EnableDetailedLogging = true;         
+input string DynamicLogDirectory = "Files\\DynamicAnalysis\\"; 
 
 input group "🔧 CONFIGURACIÓN AVANZADA"
-input bool EnableTrailingStop = true;             // Activar trailing stop
-input double TrailingStopATR_Multiplier = 2.0;     // Multiplicador ATR para trailing (Subido a 2.0 en M5 para que no lo cierre el ruido del mercado)
-input bool EnableTimeStop = true;                // Activar stop por tiempo
-input int MaxTradeDurationHours = 6;              // Máximo horas por trade (Ajustado a 6 horas para intradía puro)
-input bool EnablePanelDisplay = true;             // Mostrar panel informativo
-input bool EnableLogging = true;                 // Activar logging detallado
-input int MagicNumber = 12345;                    // Magic number único
+input bool EnableTrailingStop = true;             
+input double TrailingStopATR_Multiplier = 2.0;     
+input bool EnableTimeStop = false;  // ⚠️ CAMBIA ESTO A FALSE
+input int MaxTradeDurationHours = 24; // ⚠️ CAMBIA ESTO A 24          
+input bool EnablePanelDisplay = true;             
+input bool EnableLogging = true;                 
+input int MagicNumber = 12345;                   
 
 //--- Variables globales
+CDatabaseManager* g_dbManager;
 CAdvancedRiskManager* g_riskManager;
 CMultiTimeframeEngine* g_mtEngine;
 CTradeLogger* g_logger;
@@ -93,6 +104,13 @@ bool g_initialized = false;
 int g_dailyTrades = 0;
 double g_dailyProfit = 0.0;
 
+//--- Variables para modo sin límites
+bool g_unlimitedModeActivated = false;
+datetime g_unlimitedActivationTime;
+double g_unlimitedStartBalance;
+int g_consecutiveLosses = 0;
+string g_lastStopReason = "";
+
 //--- Handles de indicadores
 int g_emaFastHandle, g_emaSlowHandle;
 int g_rsiHandle, g_adxHandle, g_atrHandle;
@@ -103,12 +121,19 @@ int g_hullMAHandle, g_ichimokuHandle, g_stochRSIHandle;
 //+------------------------------------------------------------------+
 int OnInit()
 {
-    Print("🚀 Iniciando Expert_EURUSD_Advanced v1.0");
+    Print("🚀 Iniciando Expert_EURUSD_Advanced v1.0 - Self-Tuning Engine");
     
     // Validar símbolo
     if (_Symbol != "EURUSD" && _Symbol != "EURUSDm")
     {
         Print("❌ Este expert está diseñado específicamente para EURUSD");
+        return INIT_FAILED;
+    }
+    
+    // Inicializar gestor de base de datos (PASO 1: BOOTSTRAPPING)
+    if (!InitializeDatabaseManager())
+    {
+        Print("❌ Error inicializando gestor de base de datos");
         return INIT_FAILED;
     }
     
@@ -119,8 +144,8 @@ int OnInit()
         return INIT_FAILED;
     }*/
     
-    // Inicializar gestor de riesgo
-    if (!InitializeRiskManager())
+    // Inicializar gestor de riesgo con bootstrapping desde BD
+    if (!InitializeRiskManagerWithBootstrapping())
     {
         Print("❌ Error inicializando gestor de riesgo");
         return INIT_FAILED;
@@ -205,6 +230,9 @@ void OnDeinit(const int reason)
     // Cerrar todas las posiciones
     if (g_riskManager != NULL)
         g_riskManager.CloseAllPositions("Deinitialización del expert");
+    
+    // PASO 5: Guardar estado antes de desinicializar
+    SaveStateToDB();
     
     // Liberar memoria
     if (g_riskManager != NULL)
@@ -294,12 +322,33 @@ bool InitializeRiskManager()
     g_riskConfig.newsFilterMinutes = UseNewsFilter ? 15 : 0;
     g_riskConfig.maxSpread = MaxSpreadPips;
     
+    // 👇 ESTAS SON LAS DOS LÍNEAS FALTANTES 👇
+    g_riskConfig.minATR = MinATR;
+    g_riskConfig.maxATR = MaxATR;
+    // 👆 ----------------------------------- 👆
+    
+    // Nuevas configuraciones flexibles
+    g_riskConfig.enableDailyLimit = EnableDailyLimit;
+    g_riskConfig.enableUnlimitedMode = EnableUnlimitedMode;
+    g_riskConfig.executionMethod = ExecutionMethod;
+    g_riskConfig.unlimitedModeDailyLossLimit = UnlimitedModeDailyLossLimit;
+    g_riskConfig.unlimitedModeMaxConsecutive = UnlimitedModeMaxConsecutive;
+    g_riskConfig.unlimitedModeDrawdownLimit = UnlimitedModeDrawdownLimit;
+    g_riskConfig.unlimitedModeActivationToken = UnlimitedModeActivationToken;
+    
     g_riskManager = new CAdvancedRiskManager();
     g_riskManager.Init(g_riskConfig);
     
+    // Mostrar información del modo actual
+    string modeText = g_riskConfig.enableUnlimitedMode ? 
+                     "🔄 MODO SIN LÍMITE ACTIVADO" : 
+                     "🔒 MODO CON LÍMITES ACTIVO";
+    Print("🎯 ", modeText);
+    Print("📊 Límite diario: ", g_riskConfig.enableDailyLimit ? "ACTIVADO" : "DESACTIVADO");
+    Print("🔓 Trades máx/día: ", IntegerToString(g_riskConfig.maxTradesPerDay));
+    
     return true;
 }
-
 //+------------------------------------------------------------------+
 //| Inicialización del motor dinámico                                 |
 //+------------------------------------------------------------------+
@@ -334,6 +383,72 @@ bool InitializeDynamicEngine()
     return true;
 }
 
+//+------------------------------------------------------------------+
+//| PASO 5: Guardar estado en base de datos                          |
+//+------------------------------------------------------------------+
+void SaveStateToDB()
+{
+    // Verificar que el gestor de base de datos esté disponible
+    if(g_dbManager == NULL || !g_dbManager.IsInitialized())
+    {
+        Print("⚠️ Base de datos no disponible - No se puede guardar estado");
+        return;
+    }
+    
+    Print("💾 Guardando estado actual en base de datos...");
+    
+    // Obtener datos actuales del mercado
+    double currentSpread = 0.0;
+    double currentATR = 0.0;
+    int currentCycle = 0;
+    
+    if(g_riskManager != NULL)
+    {
+        currentSpread = g_riskManager.GetCurrentSpread();
+        currentATR = g_riskManager.GetCurrentATR();
+    }
+    
+    if(g_dynamicEngine != NULL)
+    {
+        currentCycle = g_dynamicEngine.GetCurrentCycle().cycleIndex;
+    }
+    
+    // Guardar estado actual del mercado
+    bool saved = g_dbManager.SaveMarketContext(TimeCurrent(), _Symbol, currentSpread, currentATR, currentCycle);
+    
+    if(saved)
+    {
+        Print("✅ Estado guardado exitosamente");
+        Print("📊 Spread: ", DoubleToString(currentSpread, 1), " pips");
+        Print("📈 ATR: ", DoubleToString(currentATR * 10000, 1), " pips");
+        Print("🔄 Ciclo: ", currentCycle);
+    }
+    else
+    {
+        Print("❌ Error guardando estado en base de datos");
+    }
+    
+    // Si estamos en modo tester, optimizar la base de datos
+    if(MQLInfoInteger(MQL_TESTER))
+    {
+        Print("🔧 Optimizando base de datos en modo tester...");
+        g_dbManager.VacuumDatabase();
+        Print("✅ Base de datos optimizada");
+    }
+    
+    // Logging del guardado de estado
+    if(g_logger != NULL)
+    {
+        string logMsg = StringFormat("SAVE_STATE|Spread:%.1f|ATR:%.6f|Ciclo:%d|Timestamp:%s",
+                                    currentSpread, currentATR, currentCycle, TimeToString(TimeCurrent()));
+        g_logger.LogMessage("DB_SAVE", logMsg);
+    }
+    
+    // Mostrar información final de la base de datos
+    Print("📊 Información final de base de datos:");
+    Print(g_dbManager.GetDatabaseInfo());
+    Print("🕒 Última actualización: ", g_dbManager.GetLastUpdateTime());
+}
 //+------------------------------------------------------------------+
 //| Inicialización de indicadores                                     |
 //+------------------------------------------------------------------+
@@ -433,7 +548,7 @@ void CheckNewDay()
 }
 
 //+------------------------------------------------------------------+
-//| Actualización de componentes                                      |
+//| Actualización de componentes (Con Flush Periódico INCONDICIONAL) |
 //+------------------------------------------------------------------+
 void UpdateComponents()
 {
@@ -441,6 +556,55 @@ void UpdateComponents()
     if (g_mtEngine != NULL && UseMultiTimeframe)
     {
         g_mtEngine.UpdateAllTimeframes();
+    }
+    
+    // El Cerebro recopila datos siempre
+    if (g_dynamicEngine != NULL && UseDynamicAnalysis)
+    {
+        g_dynamicEngine.Update();
+
+        // Sincronización de ciclos para los Umbrales (Cada X Velas)
+        if (g_dynamicEngine.IsNewSamplingCycle()) 
+        {
+            g_riskManager.RecalculateDynamicThresholds();
+            
+            double currentSpread = g_riskManager.GetCurrentSpread();
+            double currentATR = g_riskManager.GetCurrentATR();
+            int currentCycle = g_dynamicEngine.GetCurrentCycle().cycleIndex;
+            
+            g_riskManager.AddMarketData(currentSpread, currentATR, currentCycle);
+        }
+    }
+    
+    // 💾 GUARDADO PERIÓDICO (FLUSH) EN DISCO CADA 1 HORA DE MERCADO
+    // Fuera de cualquier condicional restrictiva
+    static datetime lastDbFlushTime = 0;
+    datetime currentTime = TimeCurrent();
+    
+    if (currentTime - lastDbFlushTime >= 3600) // 3600 segundos = 1 hora
+    {
+        if(g_dbManager != NULL && g_dbManager.IsInitialized())
+        {
+            double currentSpread = (g_riskManager != NULL) ? g_riskManager.GetCurrentSpread() : 0.0;
+            double currentATR = (g_riskManager != NULL) ? g_riskManager.GetCurrentATR() : 0.0;
+            int currentCycle = (g_dynamicEngine != NULL) ? g_dynamicEngine.GetCurrentCycle().cycleIndex : 0;
+            
+            // Guardar el contexto del mercado (Snapshot)
+            bool saved = g_dbManager.SaveMarketContext(currentTime, _Symbol, currentSpread, currentATR, currentCycle);
+            
+            // Solo en modo Tester: Hacemos un COMMIT/VACUUM suave para forzar la escritura
+            if(MQLInfoInteger(MQL_TESTER))
+            {
+                g_dbManager.VacuumDatabase();
+            }
+            
+            if(saved)
+            {
+                // Print silencioso para no spamear demasiado
+                // Print("💾 Auto-Guardado en BD completado (Flush Periódico)");
+            }
+        }
+        lastDbFlushTime = currentTime; // Actualizamos el reloj
     }
 }
 
@@ -465,14 +629,27 @@ void ProcessTradingSignals()
         // Usar análisis dinámico por ciclos
         if (g_dynamicEngine != NULL)
         {
-            g_dynamicEngine.Update();
             signalType = g_dynamicEngine.GetDynamicSignal();
             
-            // Logging de señal dinámica
+            // 🧠 NUEVO LOGGING ENRIQUECIDO DE LA SEÑAL DINÁMICA
             if (g_logger != NULL && signalType != 0)
             {
                 string signalStr = (signalType == 1) ? "BUY" : "SELL";
-                g_logger.LogMessage("DYNAMIC_SIGNAL", "Señal dinámica detectada: " + signalStr);
+                
+                // Extraer el contexto matemático del ciclo actual
+                SCycleData cycle = g_dynamicEngine.GetCurrentCycle();
+                double currentPrice = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+                double currentSpread = g_riskManager.GetCurrentSpread();
+                double currentATR = g_riskManager.GetCurrentATR();
+                
+                // Construir el string de auditoría detallado
+                string detailedMsg = StringFormat(
+                    "Señal: %s | Precio: %.5f | Banda Sup(P80): %.5f | Banda Inf(P20): %.5f | Mediana: %.5f | Volatilidad Ciclo: %.1f%% | Spread: %.1f",
+                    signalStr, currentPrice, cycle.percentile80, cycle.percentile20, cycle.medianPrice, 
+                    (cycle.volatilityScore * 100.0), currentSpread
+                );
+                
+                g_logger.LogMessage("DYNAMIC_SIGNAL", detailedMsg);
             }
         }
     }
@@ -675,9 +852,121 @@ bool ValidateSignalWithMTF(int signalType)
     return true;
 }
 
+/*//+------------------------------------------------------------------+
+//| Ejecución de trade (LÓGICA PERSONALIZADA DEL USUARIO)            |
 //+------------------------------------------------------------------+
-//| Ejecución de trade                                                |
-//+------------------------------------------------------------------+
+void ExecuteTrade(int signalType)
+{
+    // 1. Mapear la señal del motor dinámico (1 = BUY, -1 = SELL)
+    ENUM_ORDER_TYPE tipoOperacion;
+    if (signalType == 1 || signalType == ORDER_TYPE_BUY) 
+        tipoOperacion = ORDER_TYPE_BUY;
+    else if (signalType == -1 || signalType == ORDER_TYPE_SELL) 
+        tipoOperacion = ORDER_TYPE_SELL;
+    else 
+        return; // Señal inválida
+
+    // 2. Obtener información sobre el volumen mínimo, máximo y paso
+    double volumenMin = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+    double volumenMax = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+    double volumenStep = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+
+    // Parámetros de la operación
+    double pip = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+    double precioActual = (tipoOperacion == ORDER_TYPE_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+    double stoploss, takeprofit, volumen;
+
+    // 3. Calcular stop loss y take profit fijos (0.4% y 1.0%)
+    if (tipoOperacion == ORDER_TYPE_BUY)
+    {
+        stoploss = NormalizeDouble(precioActual - (precioActual * 0.004), _Digits); 
+        takeprofit = NormalizeDouble(precioActual + (precioActual * 0.010), _Digits); 
+    }
+    else // ORDER_TYPE_SELL
+    {
+        stoploss = NormalizeDouble(precioActual + (precioActual * 0.004), _Digits); 
+        takeprofit = NormalizeDouble(precioActual - (precioActual * 0.010), _Digits); 
+    }
+
+    // 4. Calcular el volumen (lote) basado en el riesgo
+    double dif4dec = (MathAbs(stoploss - precioActual)) * 10000; // Diferencia en pips
+    double perdidaLote = dif4dec * pip; // Pérdida en términos monetarios por lote
+    double balance = AccountInfoDouble(ACCOUNT_BALANCE); // Balance de la cuenta
+    
+    // Conectamos tu variable 'riesgo' con el Input global del EA (ej. 1.0% = 0.01)
+    double riesgo = MaxRiskPercent / 100.0; 
+    double aArriesgar = balance * riesgo; 
+    
+    if(perdidaLote > 0)
+        volumen = aArriesgar / perdidaLote; 
+    else
+        volumen = volumenMin;
+
+    // Ajustar el volumen al paso más cercano
+    volumen = MathMax(volumenMin, MathMin(volumen, volumenMax)); 
+    volumen = MathRound(volumen / volumenStep) * volumenStep; 
+
+    Print("Volumen ajustado (Lógica Propia): " + DoubleToString(volumen, 2));
+
+    // 5. Preparar la estructura de la orden
+    MqlTradeRequest request;
+    MqlTradeResult result;
+    ZeroMemory(request);
+    ZeroMemory(result);
+
+    request.action = TRADE_ACTION_DEAL;
+    request.symbol = _Symbol;
+    request.volume = volumen;
+    request.price = precioActual;
+    request.sl = stoploss;
+    request.tp = takeprofit;
+    request.deviation = 3;
+    request.magic = 12345; // Magic number del bot
+    request.type_filling = ORDER_FILLING_IOC;
+    request.type = tipoOperacion;  
+    request.comment = (tipoOperacion == ORDER_TYPE_BUY) ? "Compra_Test" : "Venta_Test";
+
+    // 6. Enviar la orden
+    if(!OrderSend(request, result))
+    {
+        int errorCode = GetLastError();
+        Print("❌ Error al enviar la orden: ", errorCode);
+    }
+    else
+    {
+        string orderStr = (tipoOperacion == ORDER_TYPE_BUY) ? "BUY" : "SELL";
+        Print("✅ Orden ejecutada con éxito: ", orderStr, " a precio: ", result.price);
+        
+        // --- 💾 AQUÍ INTEGRAMOS EL GUARDADO A LA BASE DE DATOS ---
+        if(g_dbManager != NULL && g_dbManager.IsInitialized())
+        {
+            bool dbSaved = g_dbManager.SaveTradeToLedger(
+                TimeCurrent(), 
+                orderStr, 
+                result.volume, 
+                result.price, 
+                stoploss, 
+                takeprofit, 
+                0.0, // El PnL inicial al abrir es 0.0
+                "Lógica Personalizada"
+            );
+            
+            if(dbSaved) 
+                Print("💾 Trade guardado correctamente en Trade_Ledger (SQLite)");
+            else 
+                Print("⚠️ No se pudo guardar la operación en la Base de Datos");
+        }
+        
+        // Log al archivo de texto CSV
+        if (g_logger != NULL)
+        {
+            g_logger.LogTradeExecution(orderStr, result.volume, result.price, stoploss, takeprofit, aArriesgar, 0.0);
+        }
+        
+        g_dailyTrades++; // Actualizamos el contador visual del panel
+    }
+}
+*/
 void ExecuteTrade(int signalType)
 {
     if (g_riskManager == NULL)
@@ -687,9 +976,25 @@ void ExecuteTrade(int signalType)
                        SymbolInfoDouble(_Symbol, SYMBOL_ASK) : 
                        SymbolInfoDouble(_Symbol, SYMBOL_BID);
     
-    // Calcular SL y TP
+    // Calcular SL y TP (Corrigiendo posibles SL muy ajustados)
     double stopLoss = g_riskManager.CalculateStopLoss(entryPrice, signalType);
     double takeProfit = g_riskManager.CalculateTakeProfit(entryPrice, stopLoss, signalType);
+    
+    // VALIDACIÓN CRÍTICA: Ajustar SL mínimo permitido por el Bróker
+    double minStopsLevel = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) * SymbolInfoDouble(_Symbol, SYMBOL_POINT);
+    if(minStopsLevel == 0) minStopsLevel = SymbolInfoDouble(_Symbol, SYMBOL_POINT) * 10; // Fallback 10 pips
+    
+    if (signalType == 1 && (entryPrice - stopLoss) < minStopsLevel) // BUY
+    {
+        stopLoss = entryPrice - minStopsLevel - (SymbolInfoDouble(_Symbol, SYMBOL_POINT) * 5); // 5 pips de margen extra
+    }
+    else if (signalType == -1 && (stopLoss - entryPrice) < minStopsLevel) // SELL
+    {
+        stopLoss = entryPrice + minStopsLevel + (SymbolInfoDouble(_Symbol, SYMBOL_POINT) * 5); // 5 pips de margen extra
+    }
+    
+    // Recalcular TP si el SL cambió por obligación del bróker
+    takeProfit = g_riskManager.CalculateTakeProfit(entryPrice, stopLoss, signalType);
     
     // Calcular tamaño de posición
     double lots = g_riskManager.CalculatePositionSize(entryPrice, stopLoss);
@@ -697,7 +1002,7 @@ void ExecuteTrade(int signalType)
     if (lots <= 0)
     {
         if (g_logger != NULL)
-            g_logger.LogMessage("ERROR", "Error calculando tamaño de posición");
+            g_logger.LogMessage("ERROR", "Error calculando tamaño de posición - SL: " + DoubleToString(stopLoss, 5));
         return;
     }
     
@@ -706,7 +1011,7 @@ void ExecuteTrade(int signalType)
     if (!tradeValid)
     {
         if (g_logger != NULL)
-            g_logger.LogDebug("Trade no pasó validación de riesgo");
+            g_logger.LogMessage("DEBUG", "Trade no pasó validación de riesgo");
         return;
     }
     
@@ -722,19 +1027,29 @@ void ExecuteTrade(int signalType)
         double potentialProfit = MathAbs(takeProfit - entryPrice) * lots;
         double potentialRisk = MathAbs(stopLoss - entryPrice) * lots;
         
+        // Guardar en el Archivo de Texto (Log)
         if (g_logger != NULL)
         {
-            g_logger.LogTradeExecution(orderType, lots, entryPrice, stopLoss, takeProfit, 
-                                     potentialRisk, potentialProfit);
+            g_logger.LogTradeExecution(orderType, lots, entryPrice, stopLoss, takeProfit, potentialRisk, potentialProfit);
         }
         
-        Print("✅ ", orderType, " orden ejecutada - Lotes: ", lots, 
-              " SL: ", stopLoss, " TP: ", takeProfit);
+        // 💾 NUEVO: GUARDAR EN LA BASE DE DATOS (Trade_Ledger)
+        if(g_dbManager != NULL && g_dbManager.IsInitialized())
+        {
+            string modelId = UseDynamicAnalysis ? "EURUSD_Dynamic_v1.0" : (UseModel1 ? "EURUSD_Classic_v1.0" : "EURUSD_Advanced_v1.0");
+            string reason = "Señal del " + orderType;
+            
+            // Enviamos el Trade al Ledger. El PnL inicialmente es 0.0 (se actualizará al cerrar si diseñamos la lógica)
+            bool dbSaved = g_dbManager.SaveTradeToLedger(TimeCurrent(), orderType, lots, entryPrice, stopLoss, takeProfit, 0.0, reason);
+            if(!dbSaved) Print("⚠️ Advertencia: No se pudo guardar la apertura en el Ledger de la Base de Datos");
+        }
+        
+        Print("✅ ", orderType, " orden ejecutada - Lotes: ", lots, " SL: ", stopLoss, " TP: ", takeProfit);
     }
     else
     {
         if (g_logger != NULL)
-            g_logger.LogError("Error ejecutando orden " + orderType);
+            g_logger.LogMessage("ERROR", "Error ejecutando orden " + orderType + " (Revise el Journal para ver el error exacto del bróker)");
     }
 }
 
@@ -860,8 +1175,8 @@ void ManageTimeStop(ulong ticket)
 void DisplayInfoPanel()
 {
     string panelText = "";
-    panelText += "📊 EUR/USD Advanced Trading System v1.0\n";
-    panelText += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+    panelText += "📊 EUR/USD Advanced Trading System v1.1\n";
+    panelText += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
     
     // Mostrar modelo activo
     string modelName;
@@ -875,10 +1190,10 @@ void DisplayInfoPanel()
     panelText += "\n";
     
     panelText += "💰 CUENTA\n";
-    panelText += "Balance: $" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) + "\n";
-    panelText += "Equity: $" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) + "\n";
+    panelText += "$" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) + "\n";
+    panelText += "$" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) + "\n";
     panelText += "Trades Hoy: " + IntegerToString(g_dailyTrades) + "\n";
-    panelText += "Ganancia Hoy: $" + DoubleToString(g_dailyProfit, 2) + "\n";
+    panelText += "P&L Hoy: $" + DoubleToString(g_dailyProfit, 2) + "\n";
     panelText += "\n";
     
     if (g_riskManager != NULL)
@@ -895,6 +1210,37 @@ void DisplayInfoPanel()
         panelText += "🛡️ ESTADO DE RIESGO: " + riskStr + "\n";
     }
     
+    // Mostrar estado del modo sin límites
+    panelText += "\n🔄 ESTADO DE OPERACIÓN\n";
+    if (g_unlimitedModeActivated)
+    {
+        panelText += "🔄 MODO SIN LÍMITES: ACTIVO ✅\n";
+        panelText += "Activado: " + TimeToString(g_unlimitedActivationTime) + "\n";
+        panelText += "Balance Inicial: $" + DoubleToString(g_unlimitedStartBalance, 2) + "\n";
+        panelText += "P&L Acumulado: $" + DoubleToString(g_dailyProfit, 2) + "\n";
+        panelText += "Trades Totales: " + IntegerToString(g_dailyTrades) + "\n";
+    }
+    else
+    {
+        panelText += "🔒 MODO CON LÍMITES: ACTIVO 📊\n";
+        panelText += "Límite actual: " + IntegerToString(g_riskManager.GetConfig().maxTradesPerDay) + " trades\n";
+    }
+    
+    // Botones de control
+    panelText += "\n🎛️ CONTROL MANUAL\n";
+    panelText += "[1] Activar Modo Sin Límites\n";
+    if (g_unlimitedModeActivated)
+    {
+        panelText += "[2] Detener Modo Sin Límites\n";
+    }
+    else
+    {
+        panelText += "[2] ❌ DESACTIVADO\n";
+    }
+    panelText += "[3] Resetear Modo Manual en Panel\n";
+    
+    panelText += "\n🔑 TOKEN DE SEGURIDAD: " + UnlimitedModeActivationToken + "\n";
+    
     // Mostrar análisis dinámico o multi-timeframe según el modo
     if (UseDynamicAnalysis && g_dynamicEngine != NULL)
     {
@@ -904,7 +1250,7 @@ void DisplayInfoPanel()
     {
         panelText += "\n📈 TENDENCIA MULTI-TIMEFRAME\n";
         panelText += g_mtEngine.GetTrendSummary() + "\n";
-        panelText += "Fuerza: " + DoubleToString(g_mtEngine.GetTrendStrength() * 100, 1) + "%\n";
+    //    panelText += "Fuerza: " + DoubleToString(g_mtEngine.getTrendStrength() * 100, 1) + "%\n";
     }
     
     // Mostrar indicadores actuales solo para modelos estáticos
@@ -913,7 +1259,7 @@ void DisplayInfoPanel()
         ShowCurrentIndicators(panelText);
     }
     
-    panelText += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+    panelText += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
     panelText += "Última actualización: " + TimeToString(TimeCurrent(), TIME_SECONDS) + "\n";
     
     Comment(panelText);
@@ -989,6 +1335,189 @@ void ShowCurrentIndicators(string &panelText)
         panelText += "RSI: " + DoubleToString(rsiBuffer[0], 1) + "\n";
         panelText += "ADX: " + DoubleToString(adxBuffer[0], 1) + "\n";
         panelText += "ATR: " + DoubleToString(atrBuffer[0], 5) + "\n";
+    }
+}
+
+//+------------------------------------------------------------------+
+//| Inicialización del gestor de base de datos                       |
+//+------------------------------------------------------------------+
+bool InitializeDatabaseManager()
+{
+    // Limpiar datos si estamos en modo tester
+    if(MQLInfoInteger(MQL_TESTER))
+    {
+        Print("🧹 Modo Tester detectado - Limpiando datos previos");
+        // La limpieza se hará después de crear el gestor
+    }
+    
+    // Crear gestor de base de datos
+    g_dbManager = new CDatabaseManager();
+    
+    // Generar ID único para este modelo basado en configuración
+    string modelId = "";
+    if(UseDynamicAnalysis)
+        modelId = "EURUSD_Dynamic_v1.0";
+    else
+        modelId = UseModel1 ? "EURUSD_Classic_v1.0" : "EURUSD_Advanced_v1.0";
+    
+    // Inicializar base de datos
+    if(!g_dbManager.Init(modelId))
+    {
+        Print("❌ Error inicializando base de datos con ID: ", modelId);
+        delete g_dbManager;
+        g_dbManager = NULL;
+        return false;
+    }
+    
+    // Limpiar datos si estamos en modo tester
+    if(MQLInfoInteger(MQL_TESTER))
+    {
+        g_dbManager.ClearTestData();
+        g_dbManager.VacuumDatabase();
+        Print("🧹 Datos de tester limpiados y BD optimizada");
+    }
+    
+    // Guardar metadatos del modelo
+    string executionMode = UseDynamicAnalysis ? "DYNAMIC_ANALYSIS" : 
+                           (UseModel1 ? "CLASSIC_TREND" : "ADVANCED_TREND");
+    
+    if(!g_dbManager.SaveModelMeta(executionMode, MaxRiskPercent))
+    {
+        Print("⚠️ Advertencia: No se pudieron guardar metadatos del modelo");
+    }
+    
+    Print("✅ Base de datos inicializada correctamente");
+    Print("📊 Modelo ID: ", modelId);
+    Print("🔄 Modo ejecución: ", executionMode);
+    Print("💾 Registros BD: ", g_dbManager.GetRecordCount("Market_Context"));
+    
+    return true;
+}
+
+//+------------------------------------------------------------------+
+//| Inicialización del gestor de riesgo con bootstrapping             |
+//+------------------------------------------------------------------+
+bool InitializeRiskManagerWithBootstrapping()
+{
+    // Configuración inicial del risk manager
+    g_riskConfig.maxRiskPercent = MaxRiskPercent;
+    g_riskConfig.maxDailyLoss = MaxDailyLoss;
+    g_riskConfig.dailyProfitTarget = DailyProfitTarget;
+    g_riskConfig.maxDrawdownPercent = MaxDrawdownPercent;
+    g_riskConfig.maxTradesPerDay = MaxTradesPerDay;
+    g_riskConfig.maxTradesPerWeek = MaxTradesPerWeek;
+    g_riskConfig.minAccountBalance = MinAccountBalance;
+    g_riskConfig.equityStopPercent = 5.0;
+    g_riskConfig.timeStopHours = MaxTradeDurationHours;
+    g_riskConfig.newsFilterMinutes = UseNewsFilter ? 15 : 0;
+    g_riskConfig.maxSpread = MaxSpreadPips;  // Mantener como fallback
+    g_riskConfig.minATR = MinATR;          // Mantener como fallback
+    g_riskConfig.maxATR = MaxATR;          // Mantener como fallback
+    
+    // Configuraciones de modo flexible
+    g_riskConfig.enableDailyLimit = EnableDailyLimit;
+    g_riskConfig.enableUnlimitedMode = EnableUnlimitedMode;
+    g_riskConfig.executionMethod = ExecutionMethod;
+    g_riskConfig.unlimitedModeDailyLossLimit = UnlimitedModeDailyLossLimit;
+    g_riskConfig.unlimitedModeMaxConsecutive = UnlimitedModeMaxConsecutive;
+    g_riskConfig.unlimitedModeDrawdownLimit = UnlimitedModeDrawdownLimit;
+    g_riskConfig.unlimitedModeActivationToken = UnlimitedModeActivationToken;
+    
+    // Crear e inicializar el risk manager
+    g_riskManager = new CAdvancedRiskManager();
+    g_riskManager.Init(g_riskConfig);
+    
+    // Inicializar buffers dinámicos en memoria RAM
+    g_riskManager.InitializeDynamicBuffers(100);
+    
+    // PASO 2: HIDRATACIÓN DE MEMORIA DESDE BD
+    if(g_dbManager != NULL && g_dbManager.IsInitialized())
+    {
+        Print("💾 Iniciando hidratación de memoria desde base de datos...");
+        
+        double spreadHistory[];
+        double atrHistory[];
+        int cyclePhases[];
+        
+        // Cargar últimos 100 registros
+        if(g_dbManager.LoadMarketContext(spreadHistory, atrHistory, cyclePhases, 100))
+        {
+            // Hidratar buffers del risk manager con datos históricos
+            for(int i = 0; i < ArraySize(spreadHistory); i++)
+            {
+                g_riskManager.AddMarketData(spreadHistory[i], atrHistory[i], cyclePhases[i]);
+            }
+            
+            // Recalcular umbrales dinámicos con datos históricos
+            g_riskManager.RecalculateDynamicThresholds();
+            
+            Print("✅ Memoria hidratada con ", ArraySize(spreadHistory), " registros históricos");
+            Print("🧠 El bot arranca con memoria pre-calentada");
+        }
+        else
+        {
+            Print("⚠️ No hay datos históricos en BD - El bot aprenderá desde cero");
+        }
+    }
+    else
+    {
+        Print("⚠️ Base de datos no disponible - Usando umbrales configurados");
+    }
+    
+    // Mostrar información del estado actual
+    string modeText = g_riskConfig.enableUnlimitedMode ? 
+                     "🔄 MODO SIN LÍMITE ACTIVADO" : 
+                     "🔒 MODO CON LÍMITES ACTIVO";
+    Print("🎯 ", modeText);
+    Print("📊 Límite diario: ", g_riskConfig.enableDailyLimit ? "ACTIVADO" : "DESACTIVADO");
+    Print("🔓 Trades máx/día: ", IntegerToString(g_riskConfig.maxTradesPerDay));
+    
+    // Mostrar estado de los umbrales dinámicos
+    if(g_riskManager != NULL)
+    {
+        Print("📊 Umbral Spread: ", DoubleToString(g_riskManager.GetDynamicSpreadThreshold(), 1), " pips (DINÁMICO)");
+        Print("📈 Rango ATR: ", DoubleToString(g_riskManager.GetDynamicATRMin() * 10000, 1), 
+              "-", DoubleToString(g_riskManager.GetDynamicATRMax() * 10000, 1), " pips (DINÁMICO)");
+    }
+    
+    return true;
+}
+
+//+------------------------------------------------------------------+
+//| Trade Transaction function (RADAR DE CIERRES DE OPERACIONES)     |
+//+------------------------------------------------------------------+
+void OnTradeTransaction(const MqlTradeTransaction& trans,
+                        const MqlTradeRequest& request,
+                        const MqlTradeResult& result)
+{
+    // Solo nos interesan las "Transacciones de Historial" (Deals) que cierran posiciones (OUT)
+    if(trans.type == TRADE_TRANSACTION_DEAL_ADD)
+    {
+        if(HistoryDealSelect(trans.deal))
+        {
+            long dealEntry = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
+            
+            // DEAL_ENTRY_OUT significa que una posición acaba de ser cerrada (TP, SL o Manual)
+            if(dealEntry == DEAL_ENTRY_OUT)
+            {
+                double profit = HistoryDealGetDouble(trans.deal, DEAL_PROFIT);
+                double exitPrice = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
+                datetime exitTime = (datetime)HistoryDealGetInteger(trans.deal, DEAL_TIME);
+                
+                // Actualizar las métricas internas
+                if(g_riskManager != NULL)
+                {
+                    bool isWin = (profit > 0);
+                    g_riskManager.UpdateMetricsAfterTrade(profit, isWin);
+                }
+                
+                // 💾 Actualizar la base de datos con el Profit Real!
+                if(g_dbManager != NULL && g_dbManager.IsInitialized())
+                {
+                    g_dbManager.UpdateTradeExit(exitTime, profit, exitPrice);
+                }
+            }
+        }
     }
 }
 

@@ -133,6 +133,9 @@ public:
     bool IsInitialized() { return m_initialized; }
     bool HasMinimumData();
     string GetSystemStatus();
+    
+    //--- Sincronización de ciclos
+    bool IsNewSamplingCycle();
 };
 
 //+------------------------------------------------------------------+
@@ -1107,5 +1110,68 @@ void CDynamicAnalysisEngine::ResetWeeklyData()
 {
     // Resetear datos semanales si es necesario
     // Implementación futura para mantenimiento semanal
+}
+
+//+------------------------------------------------------------------+
+//| Verificar si hay un nuevo ciclo de muestreo completado           |
+//+------------------------------------------------------------------+
+bool CDynamicAnalysisEngine::IsNewSamplingCycle()
+{
+    if(!m_initialized)
+        return false;
+    
+    // Variable estática para rastrear el estado del ciclo anterior
+    static bool lastCycleComplete = false;
+    
+    // Obtener el ciclo actual
+    SCycleData currentCycle = m_todayCycles[m_currentCycleIndex];
+    
+    // Determinar si el ciclo actual está completo
+    bool currentCycleComplete = false;
+    
+    // Un ciclo se considera completo cuando:
+    // 1. Tiene suficientes muestras (mínimo 2 horas de datos en M5 = 24 muestras)
+    // 2. Ha terminado de tomar muestras para este período
+    if(currentCycle.isValid && currentCycle.sampleCount >= m_config.minCycleHours * 12)
+    {
+        // Verificar si hemos llegado al final del intervalo de muestreo actual
+        datetime currentTime = TimeCurrent();
+        int periodSeconds = PeriodSeconds(); // Período actual en segundos (M5 = 300)
+        double sampleInterval = periodSeconds * m_config.priceSampleInterval;
+        
+        // Calcular cuánto tiempo ha pasado desde la última muestra
+        double timeSinceLastSample = (double)(currentTime - m_lastSampleTime);
+        
+        // Si ha pasado suficiente tiempo para una nueva muestra, el ciclo anterior está completo
+        if(timeSinceLastSample >= sampleInterval)
+        {
+            currentCycleComplete = true;
+        }
+    }
+    
+    // Si el ciclo anterior no estaba completo pero el actual sí, tenemos un nuevo ciclo completo
+    bool newCycleCompleted = (!lastCycleComplete && currentCycleComplete);
+    
+    // Actualizar el estado para la próxima llamada
+    lastCycleComplete = currentCycleComplete;
+    
+    // Resetear la bandera cuando realmente se procesa el nuevo ciclo
+    if(newCycleCompleted)
+    {
+        // Log para debugging
+        if(m_config.enableDetailedLogging)
+        {
+            string logMsg = StringFormat("NUEVO_CICLO_COMPLETADO|Ciclo:%d|Muestras:%d|Timestamp:%s",
+                                        m_currentCycleIndex,
+                                        currentCycle.sampleCount,
+                                        TimeToString(TimeCurrent(), TIME_SECONDS));
+            LogToFile("CycleCompletion.csv", logMsg);
+        }
+        
+        // Resetear la bandera después de detectar el nuevo ciclo
+        lastCycleComplete = false;
+    }
+    
+    return newCycleCompleted;
 }
 //+------------------------------------------------------------------+

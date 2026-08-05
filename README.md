@@ -57,7 +57,7 @@ Sistema de trading algorítmico profesional para MetaTrader 5, especializado en 
 ## 📊 **Modelos de Trading**
 
 ### **Modelo 1: Classic Trend Following**
-Basado en indicadores clásicos probados por décadas:
+Basado en indicadores classics probados por décadas:
 
 **Indicadores Utilizados:**
 - 📈 **EMA 21/55**: Tendencia principal a corto/medio plazo
@@ -408,6 +408,60 @@ if (currentProfit >= initialRisk) {
 - **Time Stop**: Cerrar operaciones abiertas por más de 4 horas
 - **Equity Protection**: Cerrar todo si equity < 95% del balance
 - **News Protection**: Cerrar posiciones 15 min antes de noticias de alto impacto
+
+### **🚀 MODO ADAPTATIVO (NUEVO)**
+
+#### **Sistema Dual de Límites**
+El sistema implementa un **modo adaptativo inteligente** que permite operar sin límites tradicionales cuando las condiciones del mercado son favorables, manteniendo siempre la seguridad del capital.
+
+#### **Características del Modo Adaptativo**
+- **Límites Flexibles**: Transición entre modo normal (4 trades) y modo sin límites
+- **Control Dual**: Manual (comando específico) y Automático (basado en rendimiento)
+- **Preserva Riesgo**: Todos los controles de riesgo siguen activos en ambos modos
+- **Análisis Inteligente**: Evalúa continuamente la conveniencia de cada modo
+
+#### **Configuración del Modo Adaptativo**
+```mql5
+// --- MODO ADAPTATIVO ---
+input group "Modo Adaptativo de Límites"
+input bool EnableAdaptiveMode = false;           // Activar modo adaptativo
+input string AdaptiveActivationKey = "MODO_ADAPTIVO";    // Clave de activación
+input bool AutoActivateOnGoodStreak = true;         // Activar automáticamente en racha ganadora
+input int MaxLossStreakToDeactivate = 6;          // Máximo pérdidas consecutivas para desactivar
+input double AutoDeactivateThreshold = 50.0;      // Pérdida acumulada para detener modo sin límites
+input int MaxDrawdownToStop = 15;           // Drawdown % para detener sistema
+input bool EnableProductiveWindowAnalysis = true;  // Análisis de ventanas productivas
+input int ProductiveWindowHours = 4;           // Horas óptimas identificadas para operar
+```
+
+#### **Lógica de Control Adaptativo**
+- **Activación Flexible**: Comando de texto o automática basada en métricas
+- **Evaluación Continua**: Score dinámico de rendimiento del modo actual
+- **Transición Segura**: Cambios controlados con protección de capital
+- **Logging Extendido**: Registro detallado de operaciones en ambos modos para análisis
+
+#### **Análisis de Ventanas Productivas**
+- **Identificación Automática**: Detecta períodos donde el modo sin límites supera al normal
+- **Métricas de Eficiencia**: Compara win rate, profit factor, y drawdown entre modos
+- **Score de Adaptabilidad**: Calcula qué modo es más rentable en tiempo real
+- **Reportes Detallados**: Dashboard con análisis comparativo de rendimiento
+
+#### **Comparación de Modos**
+| Característica | Modo Normal | Modo Adaptativo |
+|-------------|-----------|----------------|
+| Límite Diario | 4 trades | 4 → Sin Límites |
+| Activación | Siempre | Condicional |
+| Control | Manual | Dual |
+| Flexibilidad | Limitada | Máxima |
+| Análisis | Básico | Avanzado |
+| Recuperación | Manual | Inteligente |
+
+**Recomendaciones Estratégicas:**
+- **Estudio Inicial**: Operar 2 semanas en modo normal para línea base
+- **Activación Cautelosa**: Activar modo adaptativo con pequeña exposición inicial
+- **Monitoreo Continuo**: Analizar logs para identificar patrones rentables
+- **Retorno Gradual**: Volver a modo normal cuando el rendimiento disminuye
+- **Optimización**: Ajustar umbrales basados en datos históricos
 
 ---
 

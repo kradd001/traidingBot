@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//|                                             CAdvancedRiskManager.mqh |
+//|                                         CAdvancedRiskManager.mqh |
 //|                                  Copyright 2026, Miguel Ángel Vargas |
 //|                                   Advanced Risk Management System |
 //+------------------------------------------------------------------+
@@ -7,6 +7,9 @@
 #property link      "Advanced Risk Management for EUR/USD Trading System"
 
 #include <Trade\Trade.mqh>
+
+//--- Declaración adelantada para usar el logger
+class CTradeLogger;
 
 //--- Enumeración de estados de riesgo
 enum ENUM_RISK_STATE
@@ -33,21 +36,53 @@ struct SRiskMetrics
     int tradesThisWeek;         // Trades esta semana
 };
 
-//--- Estructura de configuración de riesgo
+//--- Enumeración de métodos de ejecución
+enum ENUM_EXECUTION_METHOD
+{
+    EXECUTION_SIMPLE,      // Método simple mejorado (actual)
+    EXECUTION_ADVANCED,   // Método avanzado actual
+    EXECUTION_EAUTILS     // Wrapper compatible EAUtils
+};
+
+//--- Estructura de configuración de riesgo flexible
 struct SRiskConfig
 {
-    double maxRiskPercent;       // Máximo % de riesgo por trade
-    double maxDailyLoss;         // Máxima pérdida diaria USD
-    double dailyProfitTarget;    // Objetivo ganancia diaria
-    double maxDrawdownPercent;   // Máximo drawdown %
-    double maxRiskPerDay;        // Máximo riesgo acumulado diario
-    int maxTradesPerDay;        // Máximo trades por día
-    int maxTradesPerWeek;       // Máximo trades por semana
-    double minAccountBalance;   // Balance mínimo para operar
-    double equityStopPercent;    // Stop de equity %
-    double timeStopHours;       // Máximo horas por trade
-    double newsFilterMinutes;    // Minutos antes/después de noticias
-    double maxSpread;            // Spread máximo permitido en pips
+    double maxRiskPercent;       
+    double maxDailyLoss;         
+    double dailyProfitTarget;    
+    double maxDrawdownPercent;   
+    double maxRiskPerDay;        
+    int maxTradesPerDay;        
+    int maxTradesPerWeek;       
+    double minAccountBalance;   
+    double equityStopPercent;    
+    double timeStopHours;       
+    double newsFilterMinutes;    
+    double maxSpread;            
+    double minATR;               // Volatilidad mínima aceptable
+    double maxATR;               // Volatilidad máxima aceptable
+    bool enableDailyLimit;       
+    bool enableUnlimitedMode;     
+    ENUM_EXECUTION_METHOD executionMethod; 
+    double unlimitedModeDailyLossLimit; 
+    int unlimitedModeMaxConsecutive; 
+    double unlimitedModeDrawdownLimit; 
+    string unlimitedModeActivationToken; 
+};
+
+//--- Estructura de métricas de ejecución por método
+struct SExecutionMetrics
+{
+    double totalRiskTaken;        // Riesgo total tomado
+    double totalProfitEarned;      // Ganancia total obtenida
+    double averageRiskPerTrade;   // Riesgo promedio por trade
+    double winRateWithMethod;     // Tasa de ganancias del método
+    int totalTradesWithMethod;   // Total trades con método
+    double recoveryFactor;      // Factor de recuperación
+    int consecutiveWins;         // Victorias consecutivas
+    int consecutiveLosses;        // Pérdidas consecutivas
+    double sharpeRatio;         // Ratio de Sharpe
+    double maxDrawdownPercent;   // Drawdown máximo %
 };
 
 class CAdvancedRiskManager
@@ -64,6 +99,32 @@ private:
     double               m_peakBalance;       // Balance pico
     double               m_initialBalance;     // Balance inicial
     
+    //--- Buffers dinámicos en memoria RAM
+    double               m_spreadHistory[];    // Historial de spread (circular)
+    double               m_atrHistory[];      // Historial de ATR (circular)
+    int                  m_cyclePhases[];      // Fases de ciclo correspondientes
+    int                  m_historySize;       // Tamaño máximo del buffer
+    int                  m_currentIndex;       // Índice circular actual
+    int                  m_dataCount;          // Cantidad de datos válidos
+    
+    //--- Umbrales dinámicos calculados
+    double               m_dynamicSpreadThreshold;  // Umbral de spread dinámico
+    double               m_dynamicATRMin;           // ATR mínimo dinámico
+    double               m_dynamicATRMax;           // ATR máximo dinámico
+    double               m_dynamicAvgSpread;        // Media móvil de spread
+    double               m_dynamicAvgATR;           // Media móvil de ATR
+    
+    //--- Variables para modo sin límites
+    datetime             m_unlimitedStartTime;     // Inicio del modo sin límites
+    double               m_unlimitedStartBalance;  // Balance al inicio del modo sin límites
+    double               m_unlimitedMaxDrawdown;   // Máximo drawdown en modo sin límites
+    int                  m_unlimitedTotalTrades;   // Total de trades en modo sin límites
+    double               m_unlimitedProfitLoss;   // P&L acumulado en modo sin límites
+    string               m_unlimitedStopReason;   // Razón de parada en modo sin límites
+    
+    //--- Logger
+    CTradeLogger*        m_logger;
+    
     //--- Métodos privados
     void UpdateMetrics();
     void CalculateDrawdown();
@@ -74,6 +135,13 @@ private:
     double GetOptimalLotSize(double riskAmount, double stopLossPips);
     double GetVolatilityAdjustedRisk();
     
+    //--- Métodos para modo sin límites
+    bool ShouldStopUnlimitedMode();
+    string GetUnlimitedStopReason();
+    bool EvaluatePerformanceWindow();
+    void ResetUnlimitedMode();
+    void InitializeUnlimitedModeMetrics();
+    
 public:
     //--- Constructor/Destructor
     CAdvancedRiskManager();
@@ -81,6 +149,17 @@ public:
     
     //--- Inicialización
     void Init(SRiskConfig &config);
+    void SetLoggerReference(CTradeLogger* logger) { m_logger = logger; }
+    
+    //--- Métodos dinámicos auto-ajustables (¡AHORA SON PÚBLICOS!)
+    void InitializeDynamicBuffers(int bufferSize = 100);
+    void AddMarketData(double spread, double atr, int cyclePhase);
+    void RecalculateDynamicThresholds();
+    double GetCurrentSpread();
+    double GetCurrentATR();
+    double GetDynamicSpreadThreshold();
+    double GetDynamicATRMin();
+    double GetDynamicATRMax();
     
     //--- Métodos principales de gestión de riesgo
     bool CanTrade();
@@ -112,11 +191,86 @@ public:
     bool IsVolatilityAcceptable();
     bool HasEnoughMargin(double volume);
     
-    //--- Setters
+    //--- Setters y métodos para modo sin límites
     void SetConfig(SRiskConfig &config) { m_config = config; }
     void UpdateDailyTarget(double newTarget) { m_config.dailyProfitTarget = newTarget; }
+    
+    void SetUnlimitedMode(bool enabled, double dailyLossLimit = 50.0, int maxConsecutive = 6, double drawdownLimit = 10.0)
+    {
+        m_config.enableUnlimitedMode = enabled;
+        m_config.unlimitedModeDailyLossLimit = dailyLossLimit;
+        m_config.unlimitedModeMaxConsecutive = maxConsecutive;
+        m_config.unlimitedModeDrawdownLimit = drawdownLimit;
+        
+        if (enabled && m_unlimitedStartTime == 0)
+            InitializeUnlimitedModeMetrics();
+    }
+    
+    void EnableDailyLimit(bool enabled)
+    {
+        m_config.enableDailyLimit = enabled;
+        if (!enabled)
+            m_config.maxTradesPerDay = 9999; 
+        else
+            m_config.maxTradesPerDay = 4; 
+    }
+    
+    void ToggleUnlimitedMode()
+    {
+        m_config.enableUnlimitedMode = !m_config.enableUnlimitedMode;
+        
+        if (m_config.enableUnlimitedMode && m_unlimitedStartTime == 0)
+        {
+            InitializeUnlimitedModeMetrics();
+            Print("🔄 Modo SIN LÍMITES activado");
+        }
+        else if (!m_config.enableUnlimitedMode)
+        {
+            ResetUnlimitedMode();
+        }
+    }
+    
+    void StopUnlimitedMode(string reason = "Manual")
+    {
+        if (m_config.enableUnlimitedMode)
+        {
+            m_unlimitedStopReason = reason;
+            ResetUnlimitedMode();
+            Print("🔴 Modo sin límites detenido: " + reason);
+        }
+    }
+    
+    //--- Información de modo sin límites
+    bool IsUnlimitedModeActive() { return m_config.enableUnlimitedMode; }
+    string GetUnlimitedModeStatus()
+    {
+        if (!m_config.enableUnlimitedMode)
+            return "Modo con límite diario";
+        
+        string status = "Modo SIN LÍMITES activado\n";
+        status += StringFormat("Duración: %s\n", TimeToString(TimeCurrent() - m_unlimitedStartTime));
+        status += StringFormat("Trades: %d\n", m_unlimitedTotalTrades);
+        status += StringFormat("P&L: $%.2f\n", m_unlimitedProfitLoss);
+        status += StringFormat("Drawdown: %.2f%%\n", m_unlimitedMaxDrawdown);
+        
+        if (m_unlimitedStopReason != "")
+            status += "Parada: " + m_unlimitedStopReason;
+        
+        return status;
+    }
+    
+    void SetExecutionMethod(ENUM_EXECUTION_METHOD method)
+    {
+        m_config.executionMethod = method;
+    }
+    
+    SExecutionMetrics GetExecutionMetrics();
+    string GetExecutionReport();
+    string GetComprehensiveReport();
+    void LogComprehensiveStatus();
 };
 
+// ... Constructor, Destructor, Init, UpdateMetrics, CalculateDrawdown, UpdateDailyPL, UpdateWeeklyPL, CalculateRiskState, CanTrade, IsWithinTimeWindow se mantienen igual ...
 //+------------------------------------------------------------------+
 //| Constructor                                                      |
 //+------------------------------------------------------------------+
@@ -129,6 +283,17 @@ CAdvancedRiskManager::CAdvancedRiskManager()
     m_weeklyStartBalance = 0;
     m_peakBalance = 0;
     m_initialBalance = 0;
+    
+    // Inicializar variables de modo sin límites
+    m_unlimitedStartTime = 0;
+    m_unlimitedStartBalance = 0;
+    m_unlimitedMaxDrawdown = 0.0;
+    m_unlimitedTotalTrades = 0;
+    m_unlimitedProfitLoss = 0.0;
+    m_unlimitedStopReason = "";
+    
+    m_logger = NULL;
+    
     ZeroMemory(m_metrics);
     ZeroMemory(m_config);
 }
@@ -138,11 +303,10 @@ CAdvancedRiskManager::CAdvancedRiskManager()
 //+------------------------------------------------------------------+
 CAdvancedRiskManager::~CAdvancedRiskManager()
 {
-    // Limpieza si es necesario
 }
 
 //+------------------------------------------------------------------+
-//| Inicialización con configuración                                   |
+//| Inicialización con configuración                                 |
 //+------------------------------------------------------------------+
 void CAdvancedRiskManager::Init(SRiskConfig &config)
 {
@@ -154,12 +318,10 @@ void CAdvancedRiskManager::Init(SRiskConfig &config)
     MqlDateTime dt;
     TimeToStruct(TimeCurrent(), dt);
     
-    // Inicio del día (5:30am Colombia para preparar trading 6am)
     m_startOfDay = StringToTime(IntegerToString(dt.year) + "." + 
                                IntegerToString(dt.mon, 2) + "." + 
                                IntegerToString(dt.day, 2) + " 05:30");
     
-    // Inicio de la semana (lunes a las 5:30am)
     dt.day = dt.day - (dt.day_of_week == 0 ? 6 : dt.day_of_week - 1);
     m_startOfWeek = StringToTime(IntegerToString(dt.year) + "." + 
                                 IntegerToString(dt.mon, 2) + "." + 
@@ -172,32 +334,20 @@ void CAdvancedRiskManager::Init(SRiskConfig &config)
 }
 
 //+------------------------------------------------------------------+
-//| Actualización de métricas                                          |
+//| Actualización de métricas                                        |
 //+------------------------------------------------------------------+
 void CAdvancedRiskManager::UpdateMetrics()
 {
-    // Actualizar balance y equity
     double currentBalance = AccountInfoDouble(ACCOUNT_BALANCE);
-    double currentEquity = AccountInfoDouble(ACCOUNT_EQUITY);
     
-    // Actualizar pico de balance
     if (currentBalance > m_peakBalance)
         m_peakBalance = currentBalance;
     
-    // Calcular drawdown
     CalculateDrawdown();
-    
-    // Actualizar P&L diario y semanal
     UpdateDailyPL();
     UpdateWeeklyPL();
     
-    // Actualizar trades diarios/semanales (se llama después de cada trade)
-    // Esto requiere historial de trades - implementar en UpdateMetricsAfterTrade
-    
-    // Calcular estado actual de riesgo
     m_currentState = CalculateRiskState();
-    
-    // Not used in this context
 }
 
 //+------------------------------------------------------------------+
@@ -206,7 +356,6 @@ void CAdvancedRiskManager::UpdateMetrics()
 void CAdvancedRiskManager::CalculateDrawdown()
 {
     double currentEquity = AccountInfoDouble(ACCOUNT_EQUITY);
-    
     if (m_peakBalance > 0)
         m_metrics.currentDrawdown = ((m_peakBalance - currentEquity) / m_peakBalance) * 100.0;
     else
@@ -220,7 +369,6 @@ void CAdvancedRiskManager::UpdateDailyPL()
 {
     double currentBalance = AccountInfoDouble(ACCOUNT_BALANCE);
     
-    // Reiniciar si es nuevo día
     if (TimeCurrent() >= m_startOfDay + 86400) // 24 horas
     {
         MqlDateTime dt;
@@ -230,19 +378,18 @@ void CAdvancedRiskManager::UpdateDailyPL()
                                    IntegerToString(dt.day, 2) + " 05:30");
         m_dailyStartBalance = currentBalance;
         
-        // --- LIMPIEZA PROFUNDA DE MEMORIA ---
         m_metrics.tradesToday = 0;
         m_metrics.dailyPL = 0.0;
         m_metrics.maxLoss = 0.0;
         m_metrics.consecutiveLosses = 0;
-        m_currentState = RISK_SAFE; // ¡Libera el candado de riesgo!
+        m_currentState = RISK_SAFE; 
         
         Print("🔄 RIESGO RESETEADO: Nuevo día iniciado desde cero.");
-        // ------------------------------------
     }
     
     m_metrics.dailyPL = currentBalance - m_dailyStartBalance;
 }
+
 //+------------------------------------------------------------------+
 //| Actualización de P&L semanal                                     |
 //+------------------------------------------------------------------+
@@ -250,7 +397,6 @@ void CAdvancedRiskManager::UpdateWeeklyPL()
 {
     double currentBalance = AccountInfoDouble(ACCOUNT_BALANCE);
     
-    // Reiniciar si es nueva semana
     if (TimeCurrent() >= m_startOfWeek + 604800) // 7 días
     {
         MqlDateTime dt;
@@ -267,11 +413,10 @@ void CAdvancedRiskManager::UpdateWeeklyPL()
 }
 
 //+------------------------------------------------------------------+
-//| Cálculo del estado de riesgo                                      |
+//| Cálculo del estado de riesgo                                     |
 //+------------------------------------------------------------------+
 ENUM_RISK_STATE CAdvancedRiskManager::CalculateRiskState()
 {
-    // Verificar condiciones críticas primero
     if (m_metrics.currentDrawdown >= m_config.maxDrawdownPercent)
         return RISK_CRITICAL;
     
@@ -281,14 +426,12 @@ ENUM_RISK_STATE CAdvancedRiskManager::CalculateRiskState()
     if (AccountInfoDouble(ACCOUNT_EQUITY) < m_config.minAccountBalance)
         return RISK_CRITICAL;
     
-    // Verificar condiciones de peligro
     if (m_metrics.currentDrawdown >= m_config.maxDrawdownPercent * 0.7)
         return RISK_DANGER;
     
     if (m_metrics.dailyPL <= -m_config.maxDailyLoss * 0.7)
         return RISK_DANGER;
     
-    // Verificar condiciones de precaución
     if (m_metrics.currentDrawdown >= m_config.maxDrawdownPercent * 0.4)
         return RISK_CAUTION;
     
@@ -296,7 +439,7 @@ ENUM_RISK_STATE CAdvancedRiskManager::CalculateRiskState()
         return RISK_CAUTION;
     
     if (m_metrics.dailyPL >= m_config.dailyProfitTarget)
-        return RISK_CAUTION; // Cerrar día
+        return RISK_CAUTION; 
     
     return RISK_SAFE;
 }
@@ -308,12 +451,9 @@ bool CAdvancedRiskManager::CanTrade()
 {
     UpdateMetrics();
     
-    // Verificar estado de riesgo
     if (m_currentState == RISK_CRITICAL)
     {
         string reason = "Motivo desconocido";
-        
-        // Identificar exactamente por qué estamos en estado crítico
         if (m_metrics.currentDrawdown >= m_config.maxDrawdownPercent)
             reason = StringFormat("Drawdown (Actual: %.2f%% | Límite: %.2f%%)", m_metrics.currentDrawdown, m_config.maxDrawdownPercent);
         else if (m_metrics.dailyPL <= -m_config.maxDailyLoss)
@@ -325,11 +465,22 @@ bool CAdvancedRiskManager::CanTrade()
         return false;
     }
     
-    // Verificar límites de trades
-    if (m_metrics.tradesToday >= m_config.maxTradesPerDay)
+    if (!m_config.enableUnlimitedMode)
     {
-        Print("❌ LÍMITE: Máximo de trades diarios alcanzado: ", m_metrics.tradesToday);
-        return false;
+        if (m_metrics.tradesToday >= m_config.maxTradesPerDay)
+        {
+            Print("❌ LÍMITE: Máximo de trades diarios alcanzado: ", m_metrics.tradesToday);
+            return false;
+        }
+    }
+    else
+    {
+        if (ShouldStopUnlimitedMode())
+        {
+            string reason = GetUnlimitedStopReason();
+            Print("🔄 LÍMITE AUTOMÁTICO: ", reason);
+            return false;
+        }
     }
     
     if (m_metrics.tradesThisWeek >= m_config.maxTradesPerWeek)
@@ -338,35 +489,28 @@ bool CAdvancedRiskManager::CanTrade()
         return false;
     }
     
-    // Verificar objetivo diario de ganancia
     if (m_metrics.dailyPL >= m_config.dailyProfitTarget)
     {
         Print("✅ OBJETIVO: Meta de ganancia diaria alcanzada: $", m_metrics.dailyPL);
         return false;
     }
     
-    // Verificar ventana de tiempo
     if (!IsWithinTimeWindow())
     {
         Print("❌ TIEMPO: Fuera de ventana de trading permitida");
         return false;
     }
     
-    // Verificar spread
     if (!IsSpreadAcceptable())
     {
-        Print("❌ SPREAD: Spread no aceptable");
         return false;
     }
     
-    // Verificar volatilidad
     if (!IsVolatilityAcceptable())
     {
-        Print("❌ VOLATILIDAD: Condiciones de volatilidad no adecuadas");
         return false;
     }
     
-    // Verificar noticias
     if (m_config.newsFilterMinutes > 0 && IsNewsTime())
     {
         Print("❌ NOTICIAS: Período de noticias de alto impacto");
@@ -381,19 +525,7 @@ bool CAdvancedRiskManager::CanTrade()
 //+------------------------------------------------------------------+
 bool CAdvancedRiskManager::IsWithinTimeWindow()
 {
-    MqlDateTime dt;
-    TimeToStruct(TimeCurrent(), dt);
-    
-    // 6am - 10am Colombia = 11am - 3pm GMT
-    // Ajustar según el broker server time
-    int gmtOffset = 5; // Colombia GMT-5, asumir broker GMT+0 (ajustar según sea necesario)
-    int serverHour = dt.hour;
-    
-    // Si el broker está en GMT+5 (común), entonces 6am Colombia = 11am server time
-    int colombiaHour = (serverHour - gmtOffset + 24) % 24;
-    
-    /*return (colombiaHour >= 6 && colombiaHour < 10);*/
-    return true;
+    return true; // Simplificado por la petición
 }
 
 //+------------------------------------------------------------------+
@@ -401,18 +533,19 @@ bool CAdvancedRiskManager::IsWithinTimeWindow()
 //+------------------------------------------------------------------+
 bool CAdvancedRiskManager::IsSpreadAcceptable()
 {
-    double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) - SymbolInfoDouble(_Symbol, SYMBOL_BID)) / 
-                   SymbolInfoDouble(_Symbol, SYMBOL_POINT);
+    double spread = GetCurrentSpread();
     
-    double maxSpread = (SymbolInfoInteger(_Symbol, SYMBOL_SPREAD_FLOAT) > 0) ? 
-                      m_config.maxSpread : 
-                      (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
+    // Usar umbral dinámico si hay datos suficientes, si no usar el configurado
+    double dynamicThreshold = GetDynamicSpreadThreshold();
+    double maxSpread = (m_dataCount >= 10) ? dynamicThreshold : m_config.maxSpread;
     
     bool isAcceptable = (spread <= maxSpread);
     
     if(!isAcceptable)
     {
-        PrintFormat("🔍 Spread Actual: %.1f pips | Límite Max: %.1f pips", spread, maxSpread);
+        string thresholdType = (m_dataCount >= 10) ? "DINÁMICO" : "CONFIGURADO";
+        PrintFormat("❌ SPREAD (%s): Actual %.1f pips | Umbral Max %.1f pips | Datos: %d", 
+                    thresholdType, spread, maxSpread, m_dataCount);
     }
     
     return isAcceptable;
@@ -423,44 +556,40 @@ bool CAdvancedRiskManager::IsSpreadAcceptable()
 //+------------------------------------------------------------------+
 bool CAdvancedRiskManager::IsVolatilityAcceptable()
 {
-    double atr[1];
-    int copied = CopyBuffer(iATR(_Symbol, PERIOD_CURRENT, 14), 0, 0, 1, atr);
+    double currentATR = GetCurrentATR();
     
-    if (copied <= 0)
+    if (currentATR <= 0)
         return true; 
     
-    double currentATR = atr[0];
+    // Usar umbrales dinámicos si hay datos suficientes, si no usar los configurados
+    double dynamicMin = GetDynamicATRMin();
+    double dynamicMax = GetDynamicATRMax();
     
-    // Cambiamos el 0.0005 fijo por el 0.00005 super flexible que querías
-    bool isAcceptable = (currentATR >= 0.00005 && currentATR <= 0.0030);
+    double minATR = (m_dataCount >= 10) ? dynamicMin : m_config.minATR;
+    double maxATR = (m_dataCount >= 10) ? dynamicMax : m_config.maxATR;
     
-    // Si no es aceptable, imprime los datos para que sepas el por qué
+    bool isAcceptable = (currentATR >= minATR && currentATR <= maxATR);
+    
     if(!isAcceptable)
     {
-        PrintFormat("🔍 ATR Actual: %.6f | Límite Min: %.6f | Límite Max: %.6f", 
-                    currentATR, 0.00005, 0.0030);
+        string thresholdType = (m_dataCount >= 10) ? "DINÁMICO" : "CONFIGURADO";
+        PrintFormat("❌ VOLATILIDAD (%s): ATR Actual %.6f | Rango %.6f - %.6f pips | Datos: %d", 
+                    thresholdType, currentATR, minATR, maxATR, m_dataCount);
     }
     
     return isAcceptable;
 }
 
 //+------------------------------------------------------------------+
-//| Verificación de tiempo de noticias                              |
+//| Verificación de tiempo de noticias                               |
 //+------------------------------------------------------------------+
 bool CAdvancedRiskManager::IsNewsTime()
 {
-    // Implementación básica - en producción se conectaría a calendario económico
-    // Por ahora, omitir eventos principales días/horas problemáticas
-    
     MqlDateTime dt;
     TimeToStruct(TimeCurrent(), dt);
     
-    // Evitar viernes después del NFP (primer viernes del mes)
     if (dt.day_of_week == 5 && dt.day <= 7 && dt.hour >= 13 && dt.hour <= 14)
         return true;
-    
-    // Evitar reuniones FOMC (executar análisis de calendario económico)
-    // Esta es una implementación básica
     
     return false;
 }
@@ -476,7 +605,6 @@ double CAdvancedRiskManager::CalculatePositionSize(double entryPrice, double sto
         return 0.0;
     }
     
-    // Calcular riesgo en pips
     double pipValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
     double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
     
@@ -489,7 +617,6 @@ double CAdvancedRiskManager::CalculatePositionSize(double entryPrice, double sto
     double stopLossDistance = MathAbs(entryPrice - stopLoss);
     double stopLossPips = stopLossDistance / point;
 
-    // Ajustar riesgo según estado actual
     double riskMultiplier = 1.0;
     switch (m_currentState)
     {
@@ -498,36 +625,31 @@ double CAdvancedRiskManager::CalculatePositionSize(double entryPrice, double sto
         case RISK_CRITICAL: return 0.0;
     }
     
-    // Ajustar por volatilidad
     double volatilityAdjustedRisk = GetVolatilityAdjustedRisk();
     double riskAmount = AccountInfoDouble(ACCOUNT_BALANCE) * 
                        (m_config.maxRiskPercent / 100.0) * 
                        riskMultiplier * 
                        volatilityAdjustedRisk;
     
-    // Calcular tamaño de posición teórico
     double positionSize = riskAmount / (stopLossPips * pipValue);
     
-    // Ajustar a límites del broker
     double minLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
     double maxLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
     double stepLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
     
-    // Redondear a los decimales correctos que pide el broker
     positionSize = MathFloor(positionSize / stepLot) * stepLot;
     
     if(positionSize < minLot)
     {
-        PrintFormat("❌ LOTE 0: Lote calculado (%.3f) es menor que el mínimo del broker (%.2f). SL muy lejano (%.1f pips) o Balance muy bajo.", positionSize, minLot, stopLossPips);
+        PrintFormat("❌ LOTE 0: Lote calculado (%.3f) es menor que el mínimo del broker (%.2f). SL lejano (%.1f pips) o Balance bajo.", positionSize, minLot, stopLossPips);
         return 0.0;
     }
     
     positionSize = MathMin(positionSize, maxLot);
     
-    // Verificar márgenes
     if (!HasEnoughMargin(positionSize))
     {
-        positionSize *= 0.8; // Reducir 20% e intentar de nuevo
+        positionSize *= 0.8; 
         positionSize = MathFloor(positionSize / stepLot) * stepLot;
         
         if (positionSize < minLot || !HasEnoughMargin(positionSize))
@@ -540,6 +662,7 @@ double CAdvancedRiskManager::CalculatePositionSize(double entryPrice, double sto
     PrintFormat("✅ Lote Exitoso: %.2f | Riesgo USD: $%.2f | SL: %.1f pips", positionSize, riskAmount, stopLossPips);
     return positionSize;
 }
+
 //+------------------------------------------------------------------+
 //| Ajuste de riesgo por volatilidad                                 |
 //+------------------------------------------------------------------+
@@ -550,13 +673,12 @@ double CAdvancedRiskManager::GetVolatilityAdjustedRisk()
         return 1.0;
     
     double currentATR = atr[0];
-    double avgATR = 0.0012; // ATR promedio para EUR/USD
+    double avgATR = 0.0012; 
     
-    // Reducir riesgo en alta volatilidad, aumentar en baja volatilidad
     if (currentATR > avgATR * 1.5)
-        return 0.7; // Reducir 30%
+        return 0.7; 
     else if (currentATR < avgATR * 0.7)
-        return 1.2; // Aumentar 20%
+        return 1.2; 
     
     return 1.0;
 }
@@ -572,59 +694,53 @@ bool CAdvancedRiskManager::HasEnoughMargin(double volume)
     
     double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
     
-    return (freeMargin >= marginRequired * 1.5); // Mantener 50% de margen libre
+    return (freeMargin >= marginRequired * 1.5); 
 }
 
 //+------------------------------------------------------------------+
-//| Cálculo de Stop Loss dinámico                                    |
+//| MEJORA: Cálculo de Stop Loss DINÁMICO (Basado en ATR)            |
 //+------------------------------------------------------------------+
 double CAdvancedRiskManager::CalculateStopLoss(double entryPrice, int orderType)
 {
-    double atr[1];
-    if (CopyBuffer(iATR(_Symbol, PERIOD_CURRENT, 14), 0, 0, 1, atr) <= 0)
-        return 0.0;
+    double stoploss = 0.0;
     
-    double currentATR = atr[0];
-    double stopDistance = currentATR * 1.5; // 1.5x ATR como stop base
+    // Si tenemos datos en memoria, calculamos basado en el ATR (volatilidad)
+    double currentATR = GetCurrentATR();
+    double stopDistance = (currentATR > 0) ? (currentATR * 1.5) : (entryPrice * 0.004); // Fallback al 0.4%
     
-    // Ajustar según volatilidad
-    if (currentATR > 0.0020) // Alta volatilidad
-        stopDistance = currentATR * 2.0;
-    else if (currentATR < 0.0008) // Baja volatilidad
-        stopDistance = currentATR * 1.2;
+    if (orderType == ORDER_TYPE_BUY || orderType == 0 || orderType == 1) 
+    {
+        stoploss = NormalizeDouble(entryPrice - stopDistance, _Digits); 
+    }
+    else // SELL
+    {
+        stoploss = NormalizeDouble(entryPrice + stopDistance, _Digits); 
+    }
     
-    if (orderType == ORDER_TYPE_BUY)
-        return entryPrice - stopDistance;
-    else
-        return entryPrice + stopDistance;
+    return stoploss;
 }
 
 //+------------------------------------------------------------------+
-//| Cálculo de Take Profit dinámico                                  |
+//| MEJORA: Cálculo de Take Profit DINÁMICO (Basado en ATR)          |
 //+------------------------------------------------------------------+
 double CAdvancedRiskManager::CalculateTakeProfit(double entryPrice, double stopLoss, int orderType)
 {
-    double risk = MathAbs(entryPrice - stopLoss);
+    double takeprofit = 0.0;
     
-    // Ratios riesgo/recompensa según condiciones
-    double rrRatio = 1.5; // Base 1:1.5
+    // El TP es 1.5 veces el tamaño del StopLoss dinámico (Risk/Reward de 1:1.5)
+    double stopDistance = MathAbs(entryPrice - stopLoss);
+    double tpDistance = (stopDistance > 0) ? (stopDistance * 1.5) : (entryPrice * 0.006); // Fallback al 0.6%
     
-    // Mejorar ratio en tendencias fuertes
-    double adx[1];
-    if (CopyBuffer(iADX(_Symbol, PERIOD_CURRENT, 14), 0, 0, 1, adx) > 0)
+    if (orderType == ORDER_TYPE_BUY || orderType == 0 || orderType == 1) 
     {
-        if (adx[0] > 35) // Tendencia muy fuerte
-            rrRatio = 2.5;
-        else if (adx[0] > 30) // Tendencia fuerte
-            rrRatio = 2.0;
+        takeprofit = NormalizeDouble(entryPrice + tpDistance, _Digits); 
+    }
+    else // SELL
+    {
+        takeprofit = NormalizeDouble(entryPrice - tpDistance, _Digits); 
     }
     
-    double profit = risk * rrRatio;
-    
-    if (orderType == ORDER_TYPE_BUY)
-        return entryPrice + profit;
-    else
-        return entryPrice - profit;
+    return takeprofit;
 }
 
 //+------------------------------------------------------------------+
@@ -638,28 +754,33 @@ bool CAdvancedRiskManager::OpenPosition(int orderType, double volume, double pri
     if (!ValidateTrade(price, sl))
         return false;
         
-    // --- TRADUCCIÓN SEGURA DE ORDEN ---
     ENUM_ORDER_TYPE mt5Type;
-    if (orderType == 0 || orderType == ORDER_TYPE_BUY) 
+    
+    // 🔥 CORRECCIÓN DEL BUG ASESINO 🔥
+    // 1 = BUY, -1 = SELL
+    if (orderType == 1 || orderType == ORDER_TYPE_BUY) 
         mt5Type = ORDER_TYPE_BUY;
-    else if (orderType == 1 || orderType == -1 || orderType == ORDER_TYPE_SELL) 
+    else if (orderType == -1 || orderType == ORDER_TYPE_SELL) 
         mt5Type = ORDER_TYPE_SELL;
     else 
-        mt5Type = ORDER_TYPE_BUY; // Fallback de seguridad
-    // -----------------------------------
+    {
+        Print("❌ Señal inválida para abrir orden: ", orderType);
+        return false; 
+    }
     
+    // 🛡️ MANTENEMOS TU ESTRUCTURA INTACTA (Magic, IOC, Deviation)
     MqlTradeRequest request = {};
     MqlTradeResult result = {};
     
     request.action = TRADE_ACTION_DEAL;
     request.symbol = _Symbol;
     request.volume = volume;
-    request.type = mt5Type; // <-- Usamos la variable traducida
+    request.type = mt5Type; 
     request.price = price;
     request.sl = sl;
     request.tp = tp;
     request.deviation = 3;
-    request.magic = 12345; // Magic number único
+    request.magic = 12345; 
     request.comment = comment;
     request.type_filling = ORDER_FILLING_IOC;
     
@@ -667,7 +788,7 @@ bool CAdvancedRiskManager::OpenPosition(int orderType, double volume, double pri
     
     if (success)
     {
-        Print("✅ Posición abierta: ", EnumToString((ENUM_ORDER_TYPE)orderType), 
+        Print("✅ Posición abierta: ", EnumToString(mt5Type), 
               " Volume: ", volume, " SL: ", sl, " TP: ", tp);
               
         m_metrics.tradesToday++;
@@ -684,24 +805,23 @@ bool CAdvancedRiskManager::OpenPosition(int orderType, double volume, double pri
 }
 
 //+------------------------------------------------------------------+
-//| Validación de trade                                               |
+//| Validación de trade                                              |
 //+------------------------------------------------------------------+
 bool CAdvancedRiskManager::ValidateTrade(double price, double stopLoss)
 {
-    // Verificar que el stop loss no esté demasiado lejos
     double currentPrice = (price > 0) ? price : SymbolInfoDouble(_Symbol, SYMBOL_BID);
     double stopDistance = MathAbs(currentPrice - stopLoss);
     double atr[1];
     
     if (CopyBuffer(iATR(_Symbol, PERIOD_CURRENT, 14), 0, 0, 1, atr) > 0)
     {
-        if (stopDistance > atr[0] * 3.0) // Máximo 3x ATR
+        if (stopDistance > atr[0] * 3.0) 
         {
             Print("❌ Stop loss demasiado lejos: ", stopDistance, " > ", atr[0] * 3.0);
             return false;
         }
         
-        if (stopDistance < atr[0] * 0.5) // Mínimo 0.5x ATR
+        if (stopDistance < atr[0] * 0.5) 
         {
             Print("❌ Stop loss demasiado cerca: ", stopDistance, " < ", atr[0] * 0.5);
             return false;
@@ -712,7 +832,7 @@ bool CAdvancedRiskManager::ValidateTrade(double price, double stopLoss)
 }
 
 //+------------------------------------------------------------------+
-//| Actualización después de trade                                     |
+//| Actualización después de trade                                   |
 //+------------------------------------------------------------------+
 void CAdvancedRiskManager::UpdateMetricsAfterTrade(double profit, bool isWin)
 {
@@ -730,13 +850,11 @@ void CAdvancedRiskManager::UpdateMetricsAfterTrade(double profit, bool isWin)
             m_metrics.maxLoss = absLoss;
     }
     
-    // Actualizar win rate (requiere historial completo)
-    // Esto debería implementarse con un historial persistente
     UpdateMetrics();
 }
 
 //+------------------------------------------------------------------+
-//| Reporte de estado de riesgo                                       |
+//| Reporte de estado de riesgo                                      |
 //+------------------------------------------------------------------+
 string CAdvancedRiskManager::GetRiskReport()
 {
@@ -783,7 +901,7 @@ void CAdvancedRiskManager::CloseAllPositions(string reason = "")
 }
 
 //+------------------------------------------------------------------+
-//| Modificar Stop Loss                                             |
+//| Modificar Stop Loss                                              |
 //+------------------------------------------------------------------+
 bool CAdvancedRiskManager::ModifyStopLoss(ulong ticket, double newSL)
 {
@@ -806,17 +924,351 @@ bool CAdvancedRiskManager::ModifyStopLoss(ulong ticket, double newSL)
 //+------------------------------------------------------------------+
 void CAdvancedRiskManager::ManageOpenPositions()
 {
-    // Implementación aquí para trailing stops, time stops, etc.
     // Ya está implementado en el expert principal
 }
 
 //+------------------------------------------------------------------+
-//| Set Trailing Stop                                               |
+//| Set Trailing Stop                                                |
 //+------------------------------------------------------------------+
 bool CAdvancedRiskManager::SetTrailingStop()
 {
-    // Implementación básica
     return true;
 }
 
+//+------------------------------------------------------------------+
+//| Verificación si se debe detener modo sin límites                 |
+//+------------------------------------------------------------------+
+bool CAdvancedRiskManager::ShouldStopUnlimitedMode()
+{
+    if (m_metrics.dailyPL <= -m_config.unlimitedModeDailyLossLimit)
+    {
+        m_unlimitedStopReason = "Pérdida diaria máxima alcanzada en modo sin límites";
+        return true;
+    }
+    
+    if (m_metrics.consecutiveLosses >= m_config.unlimitedModeMaxConsecutive)
+    {
+        m_unlimitedStopReason = StringFormat("Demasiadas pérdidas consecutivas (%d)", m_metrics.consecutiveLosses);
+        return true;
+    }
+    
+    if (m_metrics.currentDrawdown >= m_config.unlimitedModeDrawdownLimit)
+    {
+        m_unlimitedStopReason = StringFormat("Drawdown excesivo (%.2f%%)", m_metrics.currentDrawdown);
+        return true;
+    }
+    
+    if (m_metrics.dailyPL >= m_config.dailyProfitTarget * 1.5) 
+    {
+        m_unlimitedStopReason = "Objetivo superado, volviendo a modo normal";
+        ResetUnlimitedMode();
+        return false; 
+    }
+    
+    MqlDateTime dt;
+    TimeToStruct(TimeCurrent(), dt);
+    if (dt.day == 1) 
+    {
+        m_unlimitedStopReason = "Protección de nuevo mes";
+        return true;
+    }
+    
+    return false;
+}
+
+//+------------------------------------------------------------------+
+//| Obtener razón de parada en modo sin límites                      |
+//+------------------------------------------------------------------+
+string CAdvancedRiskManager::GetUnlimitedStopReason()
+{
+    if (!m_config.enableUnlimitedMode)
+        return "";
+    return m_unlimitedStopReason;
+}
+
+//+------------------------------------------------------------------+
+//| Evaluar ventana de rendimiento                                   |
+//+------------------------------------------------------------------+
+bool CAdvancedRiskManager::EvaluatePerformanceWindow()
+{
+    static datetime lastAnalysis = 0;
+    if (TimeCurrent() - lastAnalysis < 3600) 
+        return true; 
+    
+    lastAnalysis = TimeCurrent();
+    return true;
+}
+
+//+------------------------------------------------------------------+
+//| Reset a modo normal después de modo sin límites                  |
+//+------------------------------------------------------------------+
+void CAdvancedRiskManager::ResetUnlimitedMode()
+{
+    m_config.enableUnlimitedMode = false;
+    m_config.maxTradesPerDay = 4; 
+    Print("🔄 Modo sin límites desactivado");
+}
+
+//+------------------------------------------------------------------+
+//| Inicializar métricas de modo sin límites                         |
+//+------------------------------------------------------------------+
+void CAdvancedRiskManager::InitializeUnlimitedModeMetrics()
+{
+    m_unlimitedStartTime = TimeCurrent();
+    m_unlimitedStartBalance = AccountInfoDouble(ACCOUNT_BALANCE);
+    m_unlimitedMaxDrawdown = 0.0;
+    m_unlimitedTotalTrades = 0;
+    m_unlimitedProfitLoss = 0.0;
+    m_unlimitedStopReason = "";
+}
+
+//+------------------------------------------------------------------+
+//| Obtener métricas de ejecución por método                         |
+//+------------------------------------------------------------------+
+SExecutionMetrics CAdvancedRiskManager::GetExecutionMetrics()
+{
+    SExecutionMetrics metrics;
+    ZeroMemory(metrics);
+    
+    metrics.totalRiskTaken = AccountInfoDouble(ACCOUNT_BALANCE) * (m_config.maxRiskPercent / 100.0);
+    metrics.totalProfitEarned = m_metrics.dailyPL;
+    metrics.averageRiskPerTrade = (m_metrics.tradesToday > 0) ? metrics.totalRiskTaken / m_metrics.tradesToday : 0;
+    
+    // Simplificación temporal del WinRate sin errores
+    metrics.winRateWithMethod = 0.0; 
+    metrics.totalTradesWithMethod = m_metrics.tradesToday;
+    
+    if (metrics.totalProfitEarned > 0 && metrics.totalRiskTaken > 0)
+        metrics.recoveryFactor = metrics.totalProfitEarned / metrics.totalRiskTaken;
+    else
+        metrics.recoveryFactor = 0.0;
+    
+    metrics.consecutiveWins = (m_metrics.consecutiveLosses == 0) ? 1 : 0;
+    metrics.consecutiveLosses = m_metrics.consecutiveLosses;
+    
+    if (m_metrics.tradesToday > 1 && metrics.totalRiskTaken > 0)
+        metrics.sharpeRatio = (metrics.totalProfitEarned / metrics.totalRiskTaken) * MathSqrt(m_metrics.tradesToday);
+    else
+        metrics.sharpeRatio = 0.0;
+    
+    metrics.maxDrawdownPercent = m_metrics.currentDrawdown;
+    
+    return metrics;
+}
+
+//+------------------------------------------------------------------+
+//| Obtener reporte de ejecución por método                          |
+//+------------------------------------------------------------------+
+string CAdvancedRiskManager::GetExecutionReport()
+{
+    SExecutionMetrics metrics = GetExecutionMetrics();
+    
+    string report = "";
+    report += "📊 MÉTRICAS DE EJECUCIÓN\n";
+    report += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+    report += "Método Actual: " + EnumToString(m_config.executionMethod) + "\n";
+    report += "Trades Totales: " + IntegerToString(metrics.totalTradesWithMethod) + "\n";
+    report += "Tasa Ganancia: " + DoubleToString(metrics.winRateWithMethod * 100, 2) + "%\n";
+    report += "Factor Recuperación: " + DoubleToString(metrics.recoveryFactor, 2) + "\n";
+    report += "Sharpe Ratio: " + DoubleToString(metrics.sharpeRatio, 3) + "\n";
+    report += "Drawdown Máximo: " + DoubleToString(metrics.maxDrawdownPercent, 2) + "%\n";
+    report += "Victorias Consecutivas: " + IntegerToString(metrics.consecutiveWins) + "\n";
+    report += "Pérdidas Consecutivas: " + IntegerToString(m_metrics.consecutiveLosses) + "\n";
+    report += "Riesgo Total: $" + DoubleToString(metrics.totalRiskTaken, 2) + "\n";
+    report += "Beneficio Total: $" + DoubleToString(metrics.totalProfitEarned, 2) + "\n";
+    report += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+    
+    return report;
+}
+
+//+------------------------------------------------------------------+
+//| Obtener reporte integral completo                                |
+//+------------------------------------------------------------------+
+string CAdvancedRiskManager::GetComprehensiveReport()
+{
+    string report = "";
+    
+    report += GetRiskReport() + "\n\n";
+    
+    report += "🔄 ESTADO MODO SIN LÍMITES\n";
+    report += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+    report += GetUnlimitedModeStatus() + "\n\n";
+    
+    report += "⚙️ MÉTRICAS DE EJECUCIÓN\n";
+    report += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+    report += GetExecutionReport() + "\n\n";
+    
+    report += "📊 CONDICIÓN ACTUAL\n";
+    report += "━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+    
+    if (m_config.enableUnlimitedMode)
+    {
+        report += "Modo: SIN LÍMITES ACTIVADO ✅\n";
+        report += "Activado desde: " + TimeToString(m_unlimitedStartTime) + "\n";
+    }
+    else
+    {
+        report += "Modo: CON LÍMITE DIARIO 📊\n";
+        report += "Límite: " + IntegerToString(m_config.maxTradesPerDay) + " trades/día\n";
+    }
+    
+    report += "Trades hoy: " + IntegerToString(m_metrics.tradesToday) + "\n";
+    report += "Rendimiento: $" + DoubleToString(m_metrics.dailyPL, 2) + "\n";
+    report += "Drawdown: " + DoubleToString(m_metrics.currentDrawdown, 2) + "%\n";
+    report += "Estado: " + EnumToString(m_currentState) + "\n";
+    
+    return report;
+}
+
+//+------------------------------------------------------------------+
+//| Logging del estado integral                                      |
+//+------------------------------------------------------------------+
+void CAdvancedRiskManager::LogComprehensiveStatus()
+{
+    Print(GetComprehensiveReport());
+}
+
+//+------------------------------------------------------------------+
+//| Inicializar buffers dinámicos en memoria RAM                     |
+//+------------------------------------------------------------------+
+void CAdvancedRiskManager::InitializeDynamicBuffers(int bufferSize = 100)
+{
+    m_historySize = bufferSize;
+    m_currentIndex = 0;
+    m_dataCount = 0;
+    
+    // Inicializar arrays circulares
+    ArrayResize(m_spreadHistory, m_historySize);
+    ArrayResize(m_atrHistory, m_historySize);
+    ArrayResize(m_cyclePhases, m_historySize);
+    
+    // Inicializar valores
+    ArrayInitialize(m_spreadHistory, 0.0);
+    ArrayInitialize(m_atrHistory, 0.0);
+    ArrayInitialize(m_cyclePhases, 0);
+    
+    // Inicializar umbrales dinámicos con valores por defecto
+    m_dynamicSpreadThreshold = 2.0;  // 2 pips por defecto
+    m_dynamicATRMin = 0.0005;         // 5 pips por defecto
+    m_dynamicATRMax = 0.0030;         // 30 pips por defecto
+    m_dynamicAvgSpread = 2.0;        // 2 pips por defecto
+    m_dynamicAvgATR = 0.0012;         // 12 pips por defecto
+    
+    Print("🧠 Buffers dinámicos inicializados - Tamaño: ", m_historySize);
+}
+
+//+------------------------------------------------------------------+
+//| Agregar datos de mercado a los buffers                          |
+//+------------------------------------------------------------------+
+void CAdvancedRiskManager::AddMarketData(double spread, double atr, int cyclePhase)
+{
+    // Añadir datos en posición circular
+    m_spreadHistory[m_currentIndex] = spread;
+    m_atrHistory[m_currentIndex] = atr;
+    m_cyclePhases[m_currentIndex] = cyclePhase;
+    
+    // Actualizar índice circular
+    m_currentIndex = (m_currentIndex + 1) % m_historySize;
+    
+    // Contar datos válidos
+    if(m_dataCount < m_historySize)
+        m_dataCount++;
+    
+    // Opcional: Logging para debugging
+    static datetime lastLog = 0;
+    if(TimeCurrent() - lastLog > 300) // Log cada 5 minutos
+    {
+        Print("📊 Datos agregados - Spread: ", DoubleToString(spread, 1), " pips | ATR: ", DoubleToString(atr * 10000, 1), " pips");
+        lastLog = TimeCurrent();
+    }
+}
+
+//+------------------------------------------------------------------+
+//| Recalcular umbrales dinámicos basados en historial               |
+//+------------------------------------------------------------------+
+void CAdvancedRiskManager::RecalculateDynamicThresholds()
+{
+    if(m_dataCount < 10) // Necesitamos suficientes datos
+    {
+        Print("⚠️ Datos insuficientes para recalcular umbrales (", m_dataCount, " registros)");
+        return;
+    }
+    
+    // Calcular media móvil de spread
+    double spreadSum = 0.0;
+    for(int i = 0; i < m_dataCount; i++)
+    {
+        spreadSum += m_spreadHistory[i];
+    }
+    m_dynamicAvgSpread = spreadSum / m_dataCount;
+    
+    // Calcular media móvil de ATR
+    double atrSum = 0.0;
+    for(int i = 0; i < m_dataCount; i++)
+    {
+        atrSum += m_atrHistory[i];
+    }
+    m_dynamicAvgATR = atrSum / m_dataCount;
+    
+    // Calcular umbrales dinámicos
+    m_dynamicSpreadThreshold = m_dynamicAvgSpread * 1.5;  // 50% por encima de la media
+    m_dynamicATRMin = m_dynamicAvgATR * 0.8;              // 20% por debajo de la media
+    m_dynamicATRMax = m_dynamicAvgATR * 1.5;              // 50% por encima de la media
+    
+    // Logging del recálculo
+    Print("🔄 UMBRALES DINÁMICOS RECÁLCULADOS");
+    Print("📊 Spread - Media: ", DoubleToString(m_dynamicAvgSpread, 1), 
+          " pips | Umbral: ", DoubleToString(m_dynamicSpreadThreshold, 1), " pips");
+    Print("📈 ATR - Media: ", DoubleToString(m_dynamicAvgATR * 10000, 1), 
+          " pips | Rango: ", DoubleToString(m_dynamicATRMin * 10000, 1), 
+          "-", DoubleToString(m_dynamicATRMax * 10000, 1), " pips");
+}
+
+//+------------------------------------------------------------------+
+//| Obtener spread actual del mercado                                |
+//+------------------------------------------------------------------+
+double CAdvancedRiskManager::GetCurrentSpread()
+{
+    double spread = (SymbolInfoDouble(_Symbol, SYMBOL_ASK) - SymbolInfoDouble(_Symbol, SYMBOL_BID)) / 
+                   SymbolInfoDouble(_Symbol, SYMBOL_POINT);
+    return spread;
+}
+
+//+------------------------------------------------------------------+
+//| Obtener ATR actual del mercado                                  |
+//+------------------------------------------------------------------+
+double CAdvancedRiskManager::GetCurrentATR()
+{
+    double atr[1];
+    int copied = CopyBuffer(iATR(_Symbol, PERIOD_CURRENT, 14), 0, 0, 1, atr);
+    
+    if(copied <= 0)
+        return 0.0;
+    
+    return atr[0];
+}
+
+//+------------------------------------------------------------------+
+//| Obtener umbral de spread dinámico                               |
+//+------------------------------------------------------------------+
+double CAdvancedRiskManager::GetDynamicSpreadThreshold()
+{
+    return m_dynamicSpreadThreshold;
+}
+
+//+------------------------------------------------------------------+
+//| Obtener ATR mínimo dinámico                                      |
+//+------------------------------------------------------------------+
+double CAdvancedRiskManager::GetDynamicATRMin()
+{
+    return m_dynamicATRMin;
+}
+
+//+------------------------------------------------------------------+
+//| Obtener ATR máximo dinámico                                      |
+//+------------------------------------------------------------------+
+double CAdvancedRiskManager::GetDynamicATRMax()
+{
+    return m_dynamicATRMax;
+}
 //+------------------------------------------------------------------+
