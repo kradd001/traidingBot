@@ -151,8 +151,8 @@ def initialize_mt5():
     Returns:
         bool: True if initialization was successful, False otherwise.
     """
-    account = "590765144"
-    password = "@Miguel816"
+    account = "592434575"
+    password = "!BldEYC440"
     server = "FxPro-MT5 Demo"
 
     if not mt5.initialize():
